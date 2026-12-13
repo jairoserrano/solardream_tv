@@ -1,6 +1,6 @@
 # Solar Dream para Android TV
 
-Ficha de Google Play en español (Latinoamérica, `es-419`) · 2.0.1 (9)
+Ficha de Google Play en español (Latinoamérica, `es-419`) · 2.0.2 (10)
 
 ## Nombre de la app
 
@@ -31,6 +31,11 @@ Los totales y las estimaciones dependen de los sensores y del tiempo registrado.
 
 Requiere Android 12 o posterior.
 
+## Novedades de la versión 2.0.2
+
+• Renovamos el icono de Solar Dream y sus versiones circular y monocromática.
+• Rediseñamos el banner de Android TV con un nombre más grande y fácil de leer desde el sofá.
+
 ## Novedades de la versión 2.0.1
 
 • Corregimos un fallo que podía cerrar la app al abrirla en televisores con Android 12.
@@ -42,6 +47,10 @@ Requiere Android 12 o posterior.
 Cambia entre cuatro vistas con el mando, compara tus últimos días de producción y consulta la previsión solar por hora. Configura tu tarifa para estimar el ahorro. Añade sensores de Home Assistant y recupera mediciones del día desde Recorder. También puedes elegir la rotación de las vistas y la atenuación nocturna.
 
 El historial de las versiones 1.x no se importa en la versión 2.0.
+
+## Recursos de la ficha
+
+[Icono de 512 × 512](app_icon_512.png) · [Banner de TV de 1280 × 720](tv_banner_1280x720.png) · [Banner del lanzador de 320 × 180](tv_banner_320x180.png)
 
 ## Capturas para Android TV
 
