@@ -238,10 +238,10 @@ def main():
     banner_320.save("play_store_assets/tv_banner_320x180.png", "PNG")
     
     # Save into android resources
-    res_drawable = "app/src/main/res/drawable"
+    res_drawable = "app/src/main/res/drawable-nodpi"
     os.makedirs(res_drawable, exist_ok=True)
     banner_320.save(os.path.join(res_drawable, "banner.png"), "PNG")
-    print("Saved drawable/banner.png")
+    print("Saved drawable-nodpi/banner.png")
 
     # 3. Feature Graphic (1024x500)
     feat_1024 = create_feature_graphic(master)
@@ -262,11 +262,11 @@ def main():
         os.makedirs(dir_path, exist_ok=True)
         
         ic = master.resize((px, px), Image.Resampling.LANCZOS)
-        ic.save(os.path.join(dir_path, "ic_launcher.png"), "PNG")
+        ic.save(os.path.join(dir_path, "launcher_art.png"), "PNG")
         
         ic_round = master_round.resize((px, px), Image.Resampling.LANCZOS)
         ic_round.save(os.path.join(dir_path, "ic_launcher_round.png"), "PNG")
-        print(f"Saved {folder}/ic_launcher.png ({px}x{px})")
+        print(f"Saved {folder}/launcher_art.png ({px}x{px})")
 
     # 5. Copy TV screenshots
     shots_dir = "play_store_assets/screenshots"

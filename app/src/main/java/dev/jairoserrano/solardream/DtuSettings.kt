@@ -1,6 +1,7 @@
 package dev.jairoserrano.solardream
 
 import android.content.Context
+import dev.jairoserrano.solardream.model.Site
 import android.provider.Settings
 
 /**
@@ -41,5 +42,37 @@ object DtuSettings {
     fun setInverterType(context: Context, type: String) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(PREF_TYPE_KEY, type.trim().uppercase()).apply()
+    }
+
+    private fun prefs(c: Context) = c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    fun mode(c: Context) = prefs(c).getInt("mode", 0).coerceIn(0, 3)
+    fun mode(c: Context, value: Int) = prefs(c).edit().putInt("mode", value).apply()
+    fun theme(c: Context) = prefs(c).getInt("theme", 0).coerceIn(0, 2)
+    fun theme(c: Context, value: Int) = prefs(c).edit().putInt("theme", value).apply()
+    fun city(c: Context): City? {
+        val p = prefs(c)
+        val name = p.getString("city", null) ?: return null
+        return City(name, p.getFloat("lat", 0f).toDouble(), p.getFloat("lon", 0f).toDouble())
+    }
+    fun city(c: Context, city: City?) {
+        prefs(c).edit().putString("city", city?.name).putFloat("lat", city?.lat?.toFloat() ?: 0f)
+            .putFloat("lon", city?.lon?.toFloat() ?: 0f).apply()
+    }
+    fun effects(c: Context) = prefs(c).getBoolean("weather_effects", true)
+    fun effects(c: Context, value: Boolean) = prefs(c).edit().putBoolean("weather_effects", value).apply()
+
+    fun site(c: Context): Site = with(prefs(c)) {
+        fun number(k: String, fallback: Double) = getString(k, null)?.toDoubleOrNull() ?: fallback
+        Site(number("kwp",0.0), number("capacity",0.0), number("tariff",0.0),
+            getString("currency",null) ?: "COP", number("pvScale",1.0), number("gridScale",1.0),
+            getString("serials",null).orEmpty().split(',').mapNotNull { it.toLongOrNull() },
+            getInt("rotation",0), getBoolean("dim",true), getInt("batterySign",1))
+    }
+    fun site(c: Context, site: Site) = with(site) {
+        prefs(c).edit().putString("kwp", kwp.toString()).putString("capacity",capacity.toString())
+            .putString("tariff",tariff.toString()).putString("currency",currency)
+            .putString("pvScale",pvScale.toString()).putString("gridScale",gridScale.toString())
+            .putString("serials",serials.joinToString(",")).putInt("rotation",rotation)
+            .putBoolean("dim",dim).putInt("batterySign",batterySign).apply()
     }
 }

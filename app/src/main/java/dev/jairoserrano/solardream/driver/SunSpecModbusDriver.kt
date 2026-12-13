@@ -37,6 +37,7 @@ class SunSpecModbusDriver(private val client: ModbusTcpClient = ModbusTcpClient(
         // 1. Leer encabezado y longitud del modelo común (Modelo 1)
         // Regs: [0, 1] = "SunS", [2] = ModelID (1), [3] = ModelLength L
         val head = client.readRegisters(host, port = defaultPort, unitId = 1, functionCode = 0x03, startAddress = baseAddress, quantity = 4)
+        require(head[0] == 0x5375 && head[1] == 0x6E53 && head[2] == 1)
         val commonLen = head[3]
 
         // 2. El modelo de inversor (Model 101/102/103) comienza inmediatamente despues del Modelo 1:
@@ -44,52 +45,34 @@ class SunSpecModbusDriver(private val client: ModbusTcpClient = ModbusTcpClient(
         val inverterStart = baseAddress + 4 + commonLen
         val invData = client.readRegisters(host, port = defaultPort, unitId = 1, functionCode = 0x03, startAddress = inverterStart, quantity = 30)
 
-        // Modelo de inversor SunSpec:
-        // offset 0: Model ID (101, 102, 103)
-        // offset 1: Model Length
-        // offset 14: Watts (entero con signo de 16 bits)
-        // offset 15: Watts Scale Factor (entero con signo de 16 bits)
-        // offset 24, 25: Lifetime Energy Wh (uint32)
-        // offset 26: Energy Scale Factor
-        val rawW = if (invData.size > 14) invData[14].toShort().toInt() else 0
-        val scaleW = if (invData.size > 15) invData[15].toShort().toInt() else 0
-        val productionW = max(0, (rawW * 10.0.pow(scaleW.toDouble())).toInt())
+        val productionW = watts(invData).coerceAtLeast(0)
+        val meterStart = inverterStart + 2 + invData[1]
+        val meter = runCatching {
+            val data = client.readRegisters(host, port = defaultPort, unitId = 1, functionCode = 3,
+                startAddress = meterStart, quantity = 23)
+            require(data[0] in 201..203)
+            watts(data)
+        }.getOrNull()
+        return EnergySnapshot(productionW, meter ?: 0, meter?.let { max(0, productionW - it) },
+            0, System.currentTimeMillis() / 1000, meter != null,
+            dailyAvailable = false, houseEstimated = meter != null)
+    }
 
-        val rawWh = if (invData.size > 25) {
-            ((invData[24].toLong() and 0xFFFF) shl 16) or (invData[25].toLong() and 0xFFFF)
-        } else 0L
-        val scaleWh = if (invData.size > 26) invData[26].toShort().toInt() else 0
-        val lifetimeWh = (rawWh * 10.0.pow(scaleWh.toDouble())).toLong()
-
-        // 3. Intentar buscar modelo de medidor (Model 201/202/203)
-        val invLen = invData[1]
-        val meterStart = inverterStart + 2 + invLen
-        var gridW = 0
-        var hasMeter = false
-
-        try {
-            val meterData = client.readRegisters(host, port = defaultPort, unitId = 1, functionCode = 0x03, startAddress = meterStart, quantity = 25)
-            val meterId = meterData[0]
-            if (meterId in 201..203) {
-                // En medidor SunSpec: offset 19 es Real Power W, offset 20 es W_SF
-                val rawMeterW = meterData[19].toShort().toInt()
-                val scaleMeterW = meterData[20].toShort().toInt()
-                gridW = (rawMeterW * 10.0.pow(scaleMeterW.toDouble())).toInt()
-                hasMeter = true
+    companion object {
+        // SunSpec SMDX: desplazamientos del bloque + dos registros de cabecera (ID y longitud).
+        internal fun watts(data: IntArray): Int {
+            val (power, factor) = when (data[0]) {
+                in 101..103 -> 14 to 15
+                in 201..203 -> 18 to 22
+                else -> error("Unsupported SunSpec model")
             }
-        } catch (_: Exception) {
-            // Sin medidor SunSpec conectado
+            require(data[1] >= factor - 1 && data.size > factor)
+            val raw = data[power].toShort().toInt()
+            val scale = data[factor].toShort().toInt()
+            require(raw != -32768 && scale in -6..6)
+            val w = raw * 10.0.pow(scale.toDouble())
+            require(w in -10_000_000.0..10_000_000.0)
+            return kotlin.math.round(w).toInt()
         }
-
-        val houseW = max(0, productionW - gridW)
-
-        return EnergySnapshot(
-            productionW = productionW,
-            gridW = gridW,
-            houseW = houseW,
-            producedTodayWh = lifetimeWh % 100_000_000L, // Estimacion o lifetime si no hay acumulado diario
-            timestampSec = System.currentTimeMillis() / 1000L,
-            hasMeter = hasMeter,
-        )
     }
 }

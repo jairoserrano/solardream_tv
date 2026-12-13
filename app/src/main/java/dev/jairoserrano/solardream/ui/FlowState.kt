@@ -23,6 +23,13 @@ data class FlowState(
     val corner: String,
     val todayText: String = "—",
     val timeline: TimelineSeries? = null,
+    val sample: dev.jairoserrano.solardream.model.EnergySnapshot? = null,
+    val failed: Boolean = false,
+    val demo: Boolean = false,
+    val sources: List<dev.jairoserrano.solardream.model.SourceStatus> = emptyList(),
+    val recovery: String = "",
+    val partial: Boolean = false,
+    val stale: Boolean = false,
 ) {
     companion object {
         const val ACTIVE_W = 5
@@ -59,6 +66,7 @@ data class FlowState(
                     footer = if (isEs) "Conectando…" else "Connecting…",
                     corner = "",
                     timeline = timeline,
+                    failed = state.consecutiveFailures >= 3,
                 )
 
             val live = state.connected
@@ -84,9 +92,10 @@ data class FlowState(
             val panelsToHouse =
                 if (live && s.productionW >= ACTIVE_W) Arrow.FORWARD else Arrow.OFF
 
-            val todayFormatted = String.format(locale, "%.1f", s.producedTodayWh / 1000.0)
+            val todayFormatted = if (!s.dailyAvailable) "—" else String.format(locale, "%.1f", s.producedTodayWh / 1000.0)
 
             return FlowState(
+                sample = s,
                 panelsText = kw(s.productionW, locale),
                 houseText = s.houseW?.let { kw(it, locale) } ?: if (isEs) "n/d" else "n/a",
                 gridText = if (s.hasMeter) kw(abs(s.gridW), locale) else if (isEs) "n/d" else "n/a",

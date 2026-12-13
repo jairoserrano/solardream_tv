@@ -1,0 +1,26 @@
+name: Verify SolarDream
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - run: python3 -m unittest discover -s tools -p "test_*.py"
+      - run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: verification
+          path: |
+            app/build/reports/
+            app/build/outputs/apk/debug/*.apk

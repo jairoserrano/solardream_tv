@@ -8,18 +8,27 @@ import android.util.Log
 class InverterAutodetector(
     val drivers: List<InverterDriver> = listOf(
         HoymilesDriver(),
-        DeyeSolarmanDriver(),
-        SolaxModbusDriver(),
         SunSpecModbusDriver(),
+        DeyeSolarmanDriver(),
+        DeyeSolarmanDriver(hybrid = true),
+        SolaxModbusDriver(),
     ),
 ) {
 
     /**
      * Prueba los drivers en secuencia hasta encontrar el que responda afirmativamente.
      */
-    fun detect(host: String): InverterDriver {
+    fun detect(host: String): InverterDriver = identify(host) ?: drivers.first()
+
+    fun identify(host: String): InverterDriver? {
         Log.i(TAG, "Iniciando autodetección de inversor en $host...")
-        for (driver in drivers) {
+        for (candidate in drivers) {
+            // Una sonda conserva la página DTU o la base SunSpec de una única dirección.
+            val driver = when (candidate) {
+                is HoymilesDriver -> HoymilesDriver()
+                is SunSpecModbusDriver -> SunSpecModbusDriver()
+                else -> candidate
+            }
             try {
                 Log.d(TAG, "Probando driver ${driver.displayName} (puerto ${driver.defaultPort})...")
                 if (driver.probe(host)) {
@@ -30,8 +39,8 @@ class InverterAutodetector(
                 Log.d(TAG, "Fallo en sondeo de ${driver.displayName}: ${e.message}")
             }
         }
-        Log.w(TAG, "No se detectó un protocolo específico; usando Hoymiles DTU por defecto.")
-        return drivers.first()
+        Log.w(TAG, "No se detectó un protocolo específico.")
+        return null
     }
 
     fun getDriverById(id: String): InverterDriver {

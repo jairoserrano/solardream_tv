@@ -1,36 +1,23 @@
-# Política de Privacidad — SolarDream TV
+# Privacidad de SolarDream TV 2.0
 
-**Última actualización:** 20 de octubre de 2026
+Actualización: 13 de diciembre de 2026 · Jairo Serrano
 
-SolarDream TV ("la Aplicación") es una aplicación y protector de pantalla nativo para Android TV y Google TV desarrollada para monitorizar en tiempo real el flujo de energía entre paneles solares, el hogar y la red eléctrica.
+## Funcionamiento local
 
-La privacidad y seguridad de los usuarios es un principio fundamental en el diseño de esta aplicación. Esta política describe cómo se tratan los datos en la aplicación.
+El modo predeterminado consulta inversores de la red local mediante TCP (Hoymiles, SolaX, Deye, SunSynk y SunSpec). La búsqueda de equipos se inicia desde el menú. No se requiere cuenta de SolarDream. La app no incluye anuncios ni servicios de analítica, y no envía lecturas a un servidor del desarrollador.
 
----
+## Datos en el televisor
 
-## 1. No recopilación de datos personales
-SolarDream TV **no recopila, no almacena, no procesa ni comparte ningún tipo de información de identificación personal** (PII). No se solicitan nombres, correos electrónicos, cuentas de usuario, números de teléfono ni identificadores de dispositivos.
+SolarDream guarda la configuración de los inversores, la calibración, tarifa, capacidad y preferencias de visualización, las mediciones agregadas del día y hasta 31 resúmenes anteriores por instalación. Al volver a consultar una instalación se descartan los días más antiguos. Los registros de instalaciones inactivas pueden permanecer en el televisor hasta volver a seleccionarlas o borrar los datos de la app. El historial anterior a 2.0 no se importa. Se excluyen preferencias y archivos de la copia de seguridad y la transferencia de dispositivos.
 
-## 2. Acceso a la red y funcionamiento exclusivamente local
-- La aplicación requiere únicamente el permiso de red (`android.permission.INTERNET`) para comunicarse de forma directa y **exclusivamente a través de la red de área local (LAN / Wi-Fi)** con el dispositivo DTU Hoymiles de tu hogar mediante el puerto TCP 10081.
-- Toda la comunicación ocurre entre tu televisor y tu DTU en tu propia red doméstica.
-- **Ninguna lectura de energía, potencia o métrica se envía a servidores en la nube ni a terceros**. No se utiliza ningún servicio en la nube ni API externa para su funcionamiento.
+## Clima opcional
 
-## 3. Sin publicidad ni seguimiento (Trackers)
-- La aplicación **no contiene anuncios publicitarios**.
-- La aplicación **no incluye kits de desarrollo de software (SDK) de seguimiento**, analíticas de terceros (como Firebase Analytics o Google Analytics), ni herramientas de monitorización de comportamiento.
+Al buscar una localidad, SolarDream envía el texto de búsqueda y el idioma a Open-Meteo. Al elegirla, guarda el nombre y sus coordenadas y consulta las condiciones meteorológicas y previsiones al iniciar la vista y cada 15 minutos mientras está activa. El proveedor recibe la IP de conexión como parte de la solicitud. No se usa GPS ni se envían datos energéticos al proveedor. Datos meteorológicos de Open-Meteo y búsqueda de localidades basada en GeoNames. Consulta https://open-meteo.com/en/terms y https://open-meteo.com/en/license. En Clima puedes desactivar la función y borrar la ciudad.
 
-## 4. Almacenamiento local de ajustes
-La única información que la aplicación guarda en el dispositivo es la dirección IP local de tu DTU (por ejemplo, `192.168.1.100`), almacenada exclusivamente en las preferencias privadas locales (`SharedPreferences`) del televisor para recordar tu configuración entre reinicios. Esta información nunca sale de tu dispositivo.
+## Home Assistant opcional
 
-## 5. Menores de edad
-Al no recopilar datos personales de ningún tipo, SolarDream TV cumple con los estándares de protección para todas las edades y es apta para todo público.
+El usuario elige el servidor HTTPS y los sensores. La app consulta esas entidades con el token proporcionado. Si activas la recuperación de historial, también consulta registros de producción y red del día actual. El registrador externo opcional para Hoymiles conserva muestras en el equipo donde lo ejecutes durante 31 días de funcionamiento y sirve un panel con token. Su base de datos se elimina por separado. El servidor recibe las solicitudes y sus identificadores; puede estar dentro o fuera del hogar. El token se almacena cifrado con Android Keystore. SolarDream no envía comandos de control. Puedes desconectar la integración y eliminar el token local en Ajustes. Para revocar el token en el servidor usa Home Assistant.
 
-## 6. Cambios a esta Política
-Si en el futuro se realizaran modificaciones en esta política, se publicarán de manera visible en este documento y en la ficha de la tienda de aplicaciones.
+## Eliminación y contacto
 
-## 7. Aviso Legal
-SolarDream TV es un desarrollo de software independiente creado por Jairo Serrano y no tiene afiliación, vínculo ni respaldo oficial de Hoymiles Power Electronics Inc.
-
-## 8. Contacto
-Si tienes preguntas sobre esta política de privacidad o sobre el funcionamiento de la aplicación, puedes comunicarte a través del sitio web oficial https://jairoserrano.dev/ o mediante el repositorio del proyecto.
+Para eliminar preferencias, credenciales locales e historial, borra los datos de Solar Dream en los ajustes de Android o desinstala la aplicación. Contacto: https://jairoserrano.dev/. SolarDream es independiente de los fabricantes y servicios mencionados.

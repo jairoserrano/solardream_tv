@@ -1,150 +1,75 @@
-# SolarDream TV
+# SolarDream TV · 2.0.0
 
-Protector de pantalla nativo para Android TV y Google TV que muestra el flujo de energía entre los paneles solares, el hogar y la red eléctrica. Lee los datos de un DTU Hoymiles por la red local, sin depender de una API en la nube.
+Monitor de energía y protector de pantalla para Android TV y Google TV (Android 12 o posterior). Kotlin y Canvas nativos. Las lecturas directas funcionan en la red local sin cuentas. El clima y Home Assistant son opcionales.
 
-La interfaz está desarrollada en Kotlin con Android Canvas y se ejecuta como un `DreamService` a pantalla completa. Versión actual: **0.1.0**.
+La versión **2.0.0 (7)** reúne las vistas de TV, energía, previsión y el [diseño y configuración del registrador opcional](docs/recorder.md).
 
-## Experiencia visual
+## Primer uso
 
-- Casa central con volumen e iluminación suave, acompañada de paneles solares y una torre eléctrica dibujados en Canvas.
-- Fondo oscuro, cifras grandes en kW y resumen de la energía producida hoy en kWh.
-- Partículas que indican el sentido del flujo: paneles hacia el hogar, hogar hacia la red o red hacia el hogar.
-- Producción en dorado, exportación en verde menta e importación en ámbar; el hogar utiliza azul como referencia visual.
-- Paneles en reposo cuando no hay producción suficiente para activar el flujo.
-- Animación detenida cuando no hay flujos activos, se pierde la conexión o la ventana está oculta.
-- Desplazamiento leve de la composición cada minuto para reducir la permanencia de elementos en una misma posición.
+1. Abre Solar Dream desde el lanzador. Pulsa **OK** o **Menú** para configurar la instalación.
+2. En **Inversores locales**, busca un dispositivo o escribe de una a cuatro IPv4 privadas separadas por comas. Al seleccionar un resultado de búsqueda se sustituye la lista por ese equipo. Las preferencias tienen prioridad sobre la clave ADB `solardream_dtu_host` y el valor de respaldo `192.168.88.16`.
+3. Usa **← / →** para cambiar de vista. El protector automático toma el modo y el tema guardados en la aplicación; no intercepta el mando.
+4. En **Clima**, busca una ciudad y confirma la localidad correcta. Para retirar la autorización, elige **Desactivar y borrar ciudad**.
 
-La composición utiliza una referencia de 1600 × 900 y se escala conservando sus proporciones.
-
-## Datos y comportamiento
-
-| Indicador | Interpretación |
+| Vista | Contenido |
 | --- | --- |
-| Producción solar | Potencia instantánea del DTU, mostrada en kW. |
-| Consumo del hogar | Producción menos intercambio con la red, con un mínimo de cero. Requiere medidor. |
-| Red eléctrica | Magnitud de la potencia intercambiada, acompañada del estado de importación o exportación. |
-| Producción de hoy | Energía diaria acumulada, mostrada en kWh. |
-| Última lectura | Hora local de la última consulta completada correctamente. |
+| Live | Potencia instantánea, dirección del flujo y gráfica del día. |
+| Ambient | Fondo según la hora, energía solar diaria y animación de baja frecuencia. |
+| Analytics | Curvas de potencia, acumulados, pico, autoconsumo, autosuficiencia y hasta siete resúmenes anteriores. |
+| Previsión | Ahorro de hoy y del mes, ayer frente a hoy, autonomía de batería, seis horas de clima y estado de cada equipo. |
 
-Internamente, `gridW > 0` significa exportación y `gridW < 0` significa importación. Los flujos se activan desde **5 W**. Sin medidor, el consumo del hogar y el intercambio con la red aparecen como `n/d`.
+Los temas Medianoche e Índigo fijan el fondo. Dinámico cambia con la hora de la TV y, si está habilitado, con el estado meteorológico. La ciudad, los °C, la nubosidad y el estado del cielo proceden de [Open-Meteo](https://open-meteo.com/). Las consultas son independientes de la telemetría. El clima se desactiva de fábrica; no se solicita GPS.
 
-El sondeo se ejecuta en segundo plano, con una espera de **4 segundos después de terminar cada consulta**. Una consulta puede incluir varias páginas, separadas por 2 segundos, por lo que la actualización completa puede tardar más de 4 segundos. El cliente usa TCP en el puerto **10081** y tiempos de espera de conexión y lectura de 5 segundos.
+En **Tarifa, instalación y pantalla** configura los kWp, la capacidad útil de batería en kWh, la tarifa de compra por kWh y la moneda. El valor cero desactiva cada estimación correspondiente. Elige una rotación de 15 a 3600 segundos (0 = manual) y la atenuación nocturna. Clima puede adaptar el cielo, incluyendo sol entre amanecer y ocaso, nubes y lluvia. La hora de la previsión es la de la ciudad; el registro de energía sigue la hora de la TV.
 
-Antes de recibir datos se muestra el estado de conexión. Tras **3 fallos consecutivos**, se conservan las últimas cifras, se atenúa la escena y se informa la hora de la última lectura. Una consulta correcta restablece el estado conectado.
+## Qué significan los cálculos
 
-## Requisitos de desarrollo
+- **Previsión:** se toma la radiación horizontal media de [Open-Meteo](https://open-meteo.com/en/docs) de cada hora y se estima kWh = kWp × W/m² ÷ 1000 × 0,80. Se presenta el inicio de la hora, no su fin. Se recomienda la hora completa de mayor radiación disponible en las próximas 24 horas. No modela inclinación, sombras ni límites del inversor.
+- **Ahorro:** tarifa actual × kWh de autoconsumo directo observado sin batería. No incluye pagos por exportación, impuestos ni cargos fijos. El mes suma registros disponibles del mes calendario con la tarifa actual. El histórico conserva hasta 31 días anteriores y Analytics presenta los siete registros más recientes.
+- **Autonomía:** capacidad útil × fracción de carga ÷ kW de descarga actual. Se omite si falta un dato o la batería no está descargando al menos 5 W. No predice cambios de carga ni pérdidas.
+- **Fuentes:** las lecturas en paralelo tienen un límite conjunto de 12 segundos. Si hay una suma parcial se muestra la producción disponible sin atribuirla al total ni calcular el consumo. Se detectan marcas inmóviles de Hoymiles durante tres minutos; los mapas sin reloj no se declaran obsoletos por potencia constante.
 
-- JDK 17.
-- Android SDK con plataforma API 35 y herramientas de compilación correspondientes.
-- Android SDK Platform-Tools (`adb`) para instalar y configurar la TV.
-- Acceso a los repositorios de dependencias durante la primera compilación.
+## Medición y límites
 
-El proyecto incluye Gradle Wrapper **8.9**, Android Gradle Plugin **8.7.3** y Kotlin **2.0.21**. La configuración Android es `minSdk = 31` (Android 12), `targetSdk = 36` (Android 16) y `compileSdk = 36`.
+- Los drivers locales son Hoymiles DTU (10081), Deye/SunSynk (8899 o 502), SolaX y SunSpec (502). Los mapas varían según equipo y firmware. Verifica unidades y dirección con una lectura conocida. Consulta [calibración](docs/calibration.md). La detección automática comprueba Hoymiles y SunSpec. Para SolaX y Deye elige explícitamente el perfil al guardar las IP. El perfil manual es común a las IP configuradas. En Instalación se admiten series Solarman separadas por comas, en orden de IP (0 automático). La escala solar afecta a potencia y no al contador diario. Usa factores de red negativos para invertir el sentido. Cambiar de fuente o de calibración separa el historial.
+- El perfil **Deye / SunSynk 1Φ + BMS** lee el [mapa monofásico de dos MPPT](https://github.com/kellerza/sunsynk/blob/main/src/sunsynk/definitions/single_phase.py): red 169, carga 178, nivel 184, FV 186/187 y potencia de batería 190. No usar con mapas trifásicos. Valida signo y escala al cargar y descargar. Con varias baterías no se promedian porcentajes sin conocer las capacidades.
+- Para sumar inversores, el primer equipo debe informar el medidor de red de **toda** la instalación. Se suma producción, nunca medidores. Si falla una fuente no se toma la suma parcial como completa. Una consulta nueva comienza cuatro segundos después de terminar la anterior.
+- La potencia de red positiva significa exportación. El consumo calculado es producción menos exportación neta más descarga neta de batería. La pantalla identifica el consumo estimado. Sin los datos necesarios se muestra «—» o «n/d».
+- La primera muestra no añade energía. Se integran pares de muestras válidas por tiempo real (regla trapezoidal) y se interrumpe el cálculo al desconectarse, cambiar de día, cerrar la sesión o superar 30 s entre lecturas. Los 96 intervalos de 15 minutos sirven para dibujar promedios, no para facturar energía.
+- Solar usa el contador diario disponible. SunSpec no convierte la energía de vida en energía diaria. Los valores con **≈** corresponden al tiempo observado, no necesariamente a todo el día. El televisor no registra cuando la app y el protector están cerrados. Los días históricos muestran el último dato disponible, incluso si es parcial.
+- El autoconsumo divide la energía solar utilizada directamente por la producción; la autosuficiencia la divide por el consumo. Se usa el mínimo de generación y carga en muestras simultáneas. Se omiten para batería configurada o denominadores nulos. Se presupone que no hay almacenamiento adicional no declarado.
+- Cada combinación de fuentes mantiene su propio registro local. Se escribe de forma atómica, aproximadamente cada minuto y al salir. La serie anterior a 2.0 no se mezcla con las nuevas porque carece de identidad de instalación y tiempos de observación.
 
-La TV debe permitir protectores de pantalla mediante `DreamService` y alcanzar el DTU por la red local. La compatibilidad del protocolo con otros modelos o versiones de firmware requiere verificación.
+## Home Assistant y batería
 
-## Compilación y pruebas
+En **OK → Home Assistant y batería**, indica el origen HTTPS (sin ruta, con certificado válido), un token de acceso y los identificadores de entidades `sensor.*`. Usa sensores en W o kW y porcentaje para el nivel. Pulsa **Probar conexión y sensores** para revisar valores, unidades, antigüedad y errores antes de guardar. Los sensores de potencia admiten cinco minutos desde el último reporte y el porcentaje una hora. La aplicación solo lee [estados e historial REST](https://developers.home-assistant.io/docs/api/rest/). El token queda cifrado con Android Keystore.
 
-Abre la raíz del proyecto en Android Studio y configura el SDK local. Para compilar desde PowerShell, establece `JAVA_HOME` en un JDK 17 y configura `sdk.dir` en `local.properties` o la ubicación del SDK en tu entorno.
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
-```
-
-En Linux o macOS:
-
-```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug
-```
-
-El APK de depuración se genera en `app/build/outputs/apk/debug/app-debug.apk`.
-
-Para generar el paquete firmado de producción (Android App Bundle) para Google Play:
-
-```powershell
-.\gradlew.bat :app:bundleRelease
-```
-
-El bundle se genera en `app/build/outputs/bundle/release/app-release.aab`. Para la guía completa de publicación, consulta [CHECKLIST_PUBLICACION.md](CHECKLIST_PUBLICACION.md).
-
-Las pruebas unitarias cubren CRC, codificación y lectura del protocolo, combinación de páginas, cliente TCP, normalización de energía, seguimiento de conexión y estados de presentación. Las pruebas de `DtuClient` utilizan sockets locales; el entorno de ejecución debe permitirlos. La apariencia y el comportamiento del protector requieren además comprobación en una TV.
-
-## Instalación y configuración
-
-Activa la depuración en la TV y autoriza la conexión ADB. Los siguientes ejemplos suponen que `adb` está en el `PATH` y que la TV admite ADB por TCP. Sustituye la dirección y el puerto por los de tu dispositivo; si utiliza emparejamiento inalámbrico, complétalo primero.
-
-```powershell
-$tv = "192.168.1.50:5555"
-adb connect $tv
-adb -s $tv install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-Configura la dirección del DTU y selecciona SolarDream como protector de pantalla:
-
-```powershell
-adb -s $tv shell settings put global solardream_dtu_host 192.168.1.60
-adb -s $tv shell settings put secure screensaver_components dev.jairoserrano.solardream/dev.jairoserrano.solardream.SolarDreamService
-adb -s $tv shell settings put secure screensaver_enabled 1
-```
-
-Si no se configura `solardream_dtu_host`, se utiliza la dirección predeterminada `192.168.88.16`. También puedes abrir la app directamente desde el lanzador de tu TV (Google TV / Android TV) y presionar el botón **OK** o **Menú** de tu control remoto para cambiar la IP del DTU en pantalla.
-
-La app se puede iniciar como protector de pantalla o directamente como aplicación desde el lanzador del sistema:
-
-```powershell
-adb -s $tv shell am start -n dev.jairoserrano.solardream/.MainActivity
-```
-
-También puedes activar o previsualizar Solar Dream desde los ajustes de protector de pantalla de la TV. Para consultar el servicio y los avisos de comunicación:
-
-```powershell
-adb -s $tv shell dumpsys dreams
-adb -s $tv logcat -d -s SolarDream:W
-```
-
-## Arquitectura
-
-| Componente | Responsabilidad |
-| --- | --- |
-| `SolarDreamService` | Aloja la vista y arranca o detiene el sondeo con el ciclo de vida del protector. |
-| `DtuSettings` | Obtiene la dirección del DTU desde `Settings.Global`. |
-| `EnergyPoller` | Consulta en un hilo de fondo y entrega el estado visual al hilo principal. |
-| `dtu/` | Cliente TCP, tramas, CRC16 y lectura/escritura de campos Protobuf. |
-| `model/` | Convierte unidades, calcula el balance energético y conserva el estado de conexión. |
-| `ui/FlowState` | Decide textos, direcciones, estados de red y atenuación sin depender de Android. |
-| `ui/FlowView` | Dibuja la escena y controla las partículas y el desplazamiento periódico. |
-
-La aplicación no incorpora dependencias externas de ejecución. JUnit se usa para las pruebas; Python solo interviene en la herramienta opcional de generación de fixtures.
-
-## Calibración y estado de validación
-
-La escala de potencia del medidor se contrastó con una lectura nocturna y un consumo aproximado de 1,5 kW. Los valores usados actualmente en `MeterConvention` son:
-
-| Parámetro | Valor actual | Estado |
+| Campo | Ejemplo | Convención |
 | --- | --- | --- |
-| `meterPowerWattsPerUnit` | `10.0` W por unidad | Contrastado con lectura nocturna. |
-| `importIsPositive` | `false` | Importación negativa observada de noche; pendiente contraste diurno. |
-| `dtuPowerWattsPerUnit` | `0.1` W por unidad | Pendiente contraste con producción diurna. |
-| `dailyEnergyWhPerUnit` | `1.0` Wh por unidad | Pendiente contraste con una referencia de energía diaria. |
+| Solar | `sensor.pv_power` | Si se configura, sustituye las lecturas directas. |
+| Red | `sensor.grid_power` | Positivo exporta, negativo importa. Requiere solar de Home Assistant. |
+| Nivel | `sensor.battery_soc` | 0–100 %. |
+| Potencia de batería | `sensor.battery_power` | Positivo descarga, negativo carga. |
 
-El registro de integración documenta la activación del protector en la TV. La revisión visual del nuevo diseño en el dispositivo y la calibración diurna siguen pendientes. Consulta [el registro de calibración](docs/calibration.md) para las mediciones disponibles.
+Para complementar los inversores directos deja Solar y Red vacíos. Si el signo del sensor es inverso, ajústalo en Instalación. No hay control de carga ni órdenes al inversor. **Desconectar y borrar token** devuelve la app a la fuente local.
 
-## Fixtures de protocolo
+### Seguimiento con la TV apagada
 
-Las tramas de referencia están incluidas en `app/src/test/resources/fixtures/`; no es necesario regenerarlas para ejecutar las pruebas. Para recrearlas con la biblioteca Python `hoymiles-wifi`, desde la raíz del proyecto en Windows:
+La TV no captura con la app y el protector cerrados. Para recuperar un tramo, **Home Assistant o el registrador externo debe haberlo medido**. El contador diario permite conocer el total, pero no reconstruye la curva de potencia. Consulta el [diseño del registrador y los límites de recuperación](docs/recorder.md).
+
+Con sensor solar, marca **Recuperar hoy desde Recorder**. Al iniciar, se consultan las muestras del día en bloques de dos horas. Solo se rellenan cuartos de hora ya cerrados y vacíos. Las pausas mayores a 30 s no se integran y no se estima consumo histórico de baterías. Un Recorder que almacena solo cambios es insuficiente para garantizar cobertura continua. La vista Previsión indica el resultado. También puedes usar el [registrador local Hoymiles](docs/recorder.md) desde un PC o Raspberry Pi y abrir su panel en un móvil. Las consultas no controlan los equipos.
+
+## Desarrollo
+
+JDK 17, Android SDK 36, Gradle Wrapper 8.9. Desde PowerShell:
 
 ```powershell
-python -m venv tools/.venv
-tools/.venv/Scripts/python -m pip install hoymiles-wifi
-tools/.venv/Scripts/python tools/make_golden.py
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+python -B -m unittest discover -s tools -p "test_*.py"
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n dev.jairoserrano.solardream/.MainActivity
 ```
 
-La herramienta sobrescribe los archivos de referencia. Revisa sus diferencias antes de incorporarlas al repositorio.
+En Linux/macOS sustituye el wrapper por `bash gradlew`. Para previsualizar sin inversor, añade `--ei demo_scene 1` al último comando (1–8; datos simulados). Cierra y vuelve a abrir desde el lanzador para salir de la demo. En equipos con ajustes de protector ocultos, el componente es `dev.jairoserrano.solardream/dev.jairoserrano.solardream.SolarDreamService`.
 
-## Documentación adicional
-
-- [Diseño inicial](docs/superpowers/specs/2026-10-19-solardream-design.md).
-- [Plan de implementación inicial](docs/superpowers/plans/2026-10-19-solardream.md).
-- [Calibración e integración con la TV](docs/calibration.md).
-
-Los documentos de diseño y planificación describen la propuesta inicial y pueden contener pasos o alternativas que no se implementaron. El código y este README describen el comportamiento actual.
+Los tests de protocolo utilizan tramas de referencia incluidas en el repositorio y sockets locales. La CI de verificación no requiere credenciales de publicación. Consulta la [lista de publicación](CHECKLIST_PUBLICACION.md) y la [política de privacidad](PRIVACY_POLICY.md).

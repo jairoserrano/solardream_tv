@@ -78,7 +78,7 @@ class SubnetScanner(
                     for (port in solarPorts) {
                         if (isPortOpen(targetIp, port, 300)) {
                             Log.i(TAG, "Puerto solar $port abierto en $targetIp! Identificando protocolo...")
-                            val driver = autodetector.detect(targetIp)
+                            val driver = autodetector.identify(targetIp) ?: continue
                             discovered.add(
                                 DiscoveredInverter(
                                     host = targetIp,
@@ -100,7 +100,7 @@ class SubnetScanner(
         }
 
         executor.shutdown()
-        executor.awaitTermination(6, TimeUnit.SECONDS)
+        try { executor.awaitTermination(12, TimeUnit.SECONDS) } finally { executor.shutdownNow() }
 
         Log.i(TAG, "Escaneo finalizado. Inversores encontrados: ${discovered.size}")
         return discovered.toList()

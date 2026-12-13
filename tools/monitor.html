@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolarDream · Monitor</title>
+<style>
+:root{color-scheme:dark;font:17px system-ui;background:#071726;color:#e6f1fc}
+body{max-width:960px;margin:auto;padding:5vw}header{letter-spacing:.17em;color:#84d6fc;font-size:.8rem}
+h1{font-size:clamp(1.7rem,5vw,3.4rem);font-weight:500;margin:.6em 0}
+section{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+article,figure{border-radius:20px;padding:24px;background:#10293c;margin:0}
+figure{margin-top:16px}strong{display:block;font-size:2rem;font-weight:500;margin-top:10px}
+article:first-child strong{color:#ffcc75}article:last-child strong{color:#65e7b8}
+input,button{font:inherit;border:0;border-radius:10px;padding:.8em;margin:.3em 0;max-width:90%}
+button{background:#89d8fd;color:#04192e;cursor:pointer}canvas{display:block;width:100%;margin:16px 0 8px}
+footer{display:flex;justify-content:space-between;color:#b1c9dc;font-size:.85rem}p{color:#aacbe0}
+</style>
+<header>SOLAR DREAM &nbsp; / &nbsp; 2.0.0</header><h1>Tu instalación</h1>
+<form><label>Token del registrador<br><input type="password" autocomplete="off" required></label>
+<button>Conectar</button></form>
+<p role="status">El token solo se mantiene en esta pestaña.</p>
+<main hidden><section>
+<article>Solar<strong></strong></article><article>Consumo estimado<strong></strong></article>
+<article><span>Red</span><strong></strong></article></section>
+<figure><figcaption>Producción solar · últimas 24 horas</figcaption>
+<canvas width="1000" height="240" aria-label="Potencia fotovoltaica en las últimas 24 horas"></canvas>
+<footer><span>−24 h</span><span>−12 h</span><span>Ahora</span></footer></figure>
+<p>Valores sin calibración adicional. El consumo supone que no hay batería.</p>
+<button type="button" id="exit">Desconectar</button></main>
+<script>
+const $=s=>document.querySelector(s), numbers=document.querySelectorAll('strong');
+const form=$('form'), info=$('p'), chart=$('canvas').getContext('2d');
+const fmt=n=>n==null?'—':(n/1000).toLocaleString('es-CO',{minimumFractionDigits:2,maximumFractionDigits:2})+' kW';
+let token='', timer, generation=0;
+function draw(rows,now){
+  chart.clearRect(0,0,1000,240);
+  const peak=Math.max(1000,...rows.map(r=>r[1]));
+  chart.strokeStyle='#315269';chart.lineWidth=1;
+  for(let y=20;y<=220;y+=50){chart.beginPath();chart.moveTo(0,y);chart.lineTo(1000,y);chart.stroke()}
+  chart.strokeStyle='#ffcc75';chart.lineWidth=3;chart.beginPath();
+  let prev=0;
+  for(const [time,pv] of rows){
+    const x=1000*(1-(now-time)/86400), y=220-200*pv/peak;
+    if(time-prev>30)chart.moveTo(x,y);else chart.lineTo(x,y);
+    prev=time
+  }
+  chart.stroke();chart.fillStyle='#d6eafa';chart.font='18px system-ui';chart.fillText(fmt(peak),0,16)
+}
+async function refresh(id){
+  try{
+    const res=await fetch('/live',{headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error'});
+    if(!res.ok)throw Error();
+    const {latest:r,series}=await res.json();
+    if(id!==generation)return;
+    const now=Date.now()/1000, fresh=r&&Math.abs(now-r.ts)<60;
+    form.hidden=true;$('main').hidden=false;
+    info.textContent=fresh?'Actualizado · '+new Date(r.ts*1000).toLocaleTimeString():'Sin lecturas recientes';
+    numbers[0].textContent=fmt(fresh?r.pv:null);
+    numbers[1].textContent=fmt(fresh&&r.net!=null?Math.max(0,r.pv-r.net):null);
+    numbers[2].textContent=fmt(fresh&&r.net!=null?Math.abs(r.net):null);
+    $('article span').textContent=!fresh||!r.net?'Red':r.net>0?'Exportación':'Importación';
+    draw(series,now);
+    timer=setTimeout(()=>refresh(id),15000);
+  }catch(e){if(id===generation)disconnect('Verifica la conexión y el token.')}
+}
+function disconnect(msg){
+  generation++;clearTimeout(timer);token='';form.hidden=false;$('main').hidden=true;info.textContent=msg;
+  chart.clearRect(0,0,1000,240);numbers.forEach(n=>n.textContent='—')
+}
+form.onsubmit=e=>{e.preventDefault();token=$('input').value.trim();form.reset();refresh(++generation)};
+$('#exit').onclick=()=>disconnect('Sesión cerrada.');
+</script></html>

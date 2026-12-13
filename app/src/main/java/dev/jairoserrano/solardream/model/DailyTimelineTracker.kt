@@ -1,253 +1,210 @@
 package dev.jairoserrano.solardream.model
 
-import android.content.Context
-import android.util.Log
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-import kotlin.math.max
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.min
 
 data class TimelineBucket(
-    val index: Int,
-    val solarW: Int,
-    val houseW: Int,
-    val gridImportW: Int,
-    val hasData: Boolean,
+    val index: Int, val solarW: Int, val houseW: Int, val gridImportW: Int, val hasData: Boolean,
+    val gridExportW: Int = 0, val hasHouse: Boolean = hasData, val hasGrid: Boolean = hasData,
 )
 
 data class TimelineSeries(
-    val buckets: List<TimelineBucket>,
-    val currentBucketIndex: Int,
-    val currentMinuteOfDay: Int,
-    val maxPowerW: Int,
-    val todaySolarKwh: Float,
-    val todayHouseKwh: Float,
-    val todayImportKwh: Float,
-    val hasAnyData: Boolean,
+    val buckets: List<TimelineBucket>, val currentBucketIndex: Int, val currentMinuteOfDay: Int,
+    val maxPowerW: Int, val todaySolarKwh: Float, val todayHouseKwh: Float, val todayImportKwh: Float,
+    val hasAnyData: Boolean, val exportKwh: Float = 0f, val peakW: Int = 0,
+    val solarMs: Long = 0, val houseMs: Long = 0, val gridMs: Long = 0,
+    val solarCounter: Boolean = false, val selfUse: Float? = null, val autonomy: Float? = null,
+    val past: List<DayTotal> = emptyList(), val usedKwh: Float? = null,
 )
 
-/**
- * Registra y gestiona los puntos de energía a lo largo del día en intervalos de 15 minutos (96 puntos).
- * Mantiene promedios reales por cubeta y persiste el histórico en almacenamiento local.
- */
+data class DayTotal(val date: String, val solar: Float, val measured: Boolean, val duration: Long, val usedKwh: Float? = null)
+
+/** Los promedios dibujan la curva. Solo el tiempo observado aporta energía. */
 class DailyTimelineTracker(private val storageFile: File? = null) {
-
-    private class RawBucket {
-        var count: Int = 0
-        var solarSum: Long = 0L
-        var houseSum: Long = 0L
-        var importSum: Long = 0L
-
-        fun add(solar: Int, house: Int, gridImport: Int) {
-            count++
-            solarSum += solar
-            houseSum += house
-            importSum += gridImport
-        }
-
-        val hasData: Boolean get() = count > 0
-        val solarW: Int get() = if (count > 0) (solarSum / count).toInt() else 0
-        val houseW: Int get() = if (count > 0) (houseSum / count).toInt() else 0
-        val gridImportW: Int get() = if (count > 0) (importSum / count).toInt() else 0
-
-        fun reset() {
-            count = 0
-            solarSum = 0L
-            houseSum = 0L
-            importSum = 0L
-        }
+    private class Day(val date: String) {
+        // muestras, suma solar, muestras casa, suma casa, muestras red, importación, exportación
+        val buckets = Array(96) { LongArray(7) }
+        // Índices definidos abajo; energía en W·ms, duración en ms.
+        val totals = LongArray(13).apply { this[COUNTER] = -1 }
+        fun summary() = DayTotal(date, if (totals[COUNTER] >= 0) totals[COUNTER] / 1000f
+            else totals[SOLAR] / KWH, totals[COUNTER] >= 0, totals[SOLAR_MS],
+            if (totals[PAIRED_MS] > 0 || totals[PAIRED_SOLAR] > 0) totals[USED] / KWH else null)
     }
 
-    private val rawBuckets = Array(BUCKETS_PER_DAY) { RawBucket() }
-    private var currentDate: String = ""
-    private var latestSnapshot: EnergySnapshot? = null
-    private var isDirty = false
+    private var day = Day("")
+    private val history = mutableListOf<DayTotal>()
+    private var previous: Pair<Long, EnergySnapshot>? = null
+    private var dirty = false
+    private var savedAt = 0L
 
     init {
-        loadFromDisk()
-    }
-
-    @Synchronized
-    fun record(snapshot: EnergySnapshot, nowMillis: Long) {
-        val dateStr = formatDate(nowMillis)
-        if (dateStr != currentDate) {
-            resetForDate(dateStr)
-        }
-
-        latestSnapshot = snapshot
-        val minuteOfDay = getMinuteOfDay(nowMillis)
-        val bucketIdx = (minuteOfDay / INTERVAL_MINUTES).coerceIn(0, BUCKETS_PER_DAY - 1)
-
-        val solar = snapshot.productionW.coerceAtLeast(0)
-        val house = snapshot.houseW?.coerceAtLeast(0) ?: 0
-        val gridImport = if (snapshot.hasMeter && snapshot.gridW < -ACTIVE_W) -snapshot.gridW else 0
-
-        rawBuckets[bucketIdx].add(solar, house, gridImport)
-        isDirty = true
-        persist()
-    }
-
-    @Synchronized
-    fun getTimelineSeries(nowMillis: Long = System.currentTimeMillis()): TimelineSeries {
-        val dateStr = formatDate(nowMillis)
-        if (dateStr != currentDate) {
-            resetForDate(dateStr)
-        }
-
-        val minuteOfDay = getMinuteOfDay(nowMillis)
-        val currentBucket = (minuteOfDay / INTERVAL_MINUTES).coerceIn(0, BUCKETS_PER_DAY - 1)
-
-        var peakPower = MIN_MAX_POWER_W
-        var hasAny = false
-        var sumSolarWatts = 0L
-        var sumHouseWatts = 0L
-        var sumImportWatts = 0L
-        var activeBucketCount = 0
-
-        val bucketList = ArrayList<TimelineBucket>(BUCKETS_PER_DAY)
-        for (i in 0 until BUCKETS_PER_DAY) {
-            val b = rawBuckets[i]
-            if (b.hasData) {
-                hasAny = true
-                activeBucketCount++
-                val s = b.solarW
-                val h = b.houseW
-                val g = b.gridImportW
-                peakPower = max(peakPower, max(s, max(h, g)))
-                sumSolarWatts += s
-                sumHouseWatts += h
-                sumImportWatts += g
-                bucketList.add(TimelineBucket(i, s, h, g, true))
-            } else {
-                bucketList.add(TimelineBucket(i, 0, 0, 0, false))
-            }
-        }
-
-        // Redondeo elegante hacia arriba para el techo del gráfico (múltiplos de 500 W)
-        val scaledMaxPower = if (peakPower > MIN_MAX_POWER_W) {
-            ((peakPower + 499) / 500) * 500
-        } else {
-            MIN_MAX_POWER_W
-        }
-
-        // Cálculo de energía acumulada hoy en kWh (intervalo de 15 min = 0.25 h)
-        val solarKwh = latestSnapshot?.takeIf { it.producedTodayWh > 0L }?.let {
-            it.producedTodayWh / 1000f
-        } ?: (sumSolarWatts * HOURS_PER_BUCKET / 1000f)
-
-        val houseKwh = sumHouseWatts * HOURS_PER_BUCKET / 1000f
-        val importKwh = sumImportWatts * HOURS_PER_BUCKET / 1000f
-
-        return TimelineSeries(
-            buckets = bucketList,
-            currentBucketIndex = currentBucket,
-            currentMinuteOfDay = minuteOfDay,
-            maxPowerW = scaledMaxPower,
-            todaySolarKwh = solarKwh,
-            todayHouseKwh = houseKwh,
-            todayImportKwh = importKwh,
-            hasAnyData = hasAny,
-        )
-    }
-
-    @Synchronized
-    fun resetForDate(dateStr: String) {
-        currentDate = dateStr
-        for (b in rawBuckets) {
-            b.reset()
-        }
-        latestSnapshot = null
-        isDirty = true
-    }
-
-    @Synchronized
-    fun persist() {
-        if (!isDirty || storageFile == null) return
-        try {
-            val sb = java.lang.StringBuilder()
-            sb.append(currentDate).append('\n')
-            for (i in 0 until BUCKETS_PER_DAY) {
-                val b = rawBuckets[i]
-                if (b.hasData) {
-                    sb.append(i).append(',')
-                        .append(b.count).append(',')
-                        .append(b.solarSum).append(',')
-                        .append(b.houseSum).append(',')
-                        .append(b.importSum).append('\n')
+        if (storageFile?.isFile == true) runCatching {
+            val lines = requireNotNull(storageFile).readLines()
+            val restored = Day(LocalDate.parse(lines.first()).toString())
+            val totals = lines[1].split(',').map { it.toLong() }
+            require(totals.size in 12..restored.totals.size)
+            totals.toLongArray().copyInto(restored.totals)
+            val past = mutableListOf<DayTotal>()
+            for (row in lines.drop(2)) {
+                val cols = row.split(',')
+                if (cols[0] == "D") {
+                    past.add(DayTotal(cols[1], cols[2].toFloat(), cols[3].toBoolean(), cols[4].toLong(), cols.getOrNull(5)?.toFloatOrNull()))
+                } else {
+                    require(cols.size == 8)
+                    cols.drop(1).map { it.toLong() }.toLongArray().copyInto(restored.buckets[cols[0].toInt()])
                 }
             }
-            storageFile.writeText(sb.toString())
-            isDirty = false
-        } catch (e: Exception) {
-            Log.w(TAG, "No se pudo guardar la línea de tiempo: ${e.message}")
+            history.addAll(past.takeLast(31))
+            day = restored
         }
     }
 
-    private fun loadFromDisk() {
-        if (storageFile == null || !storageFile.exists()) {
-            currentDate = formatDate(System.currentTimeMillis())
-            return
-        }
-        try {
-            val lines = storageFile.readLines()
-            if (lines.isEmpty()) return
-            val fileDate = lines[0].trim()
-            val todayDate = formatDate(System.currentTimeMillis())
-            if (fileDate != todayDate) {
-                currentDate = todayDate
-                return
-            }
+    private fun selectDate(now: Long) {
+        val date = formatDate(now)
+        if (date == day.date) return
+        if (day.date.isNotEmpty() && day.buckets.any { it[0] > 0 }) history.add(day.summary())
+        val oldest = LocalDate.parse(date).minusDays(31).toString()
+        history.removeAll { it.date < oldest || it.date >= date }
+        day = Day(date)
+        previous = null
+        dirty = true
+    }
 
-            currentDate = fileDate
-            for (k in 1 until lines.size) {
-                val line = lines[k].trim()
-                if (line.isEmpty()) continue
-                val parts = line.split(',')
-                if (parts.size == 5) {
-                    val idx = parts[0].toIntOrNull() ?: continue
-                    if (idx in 0 until BUCKETS_PER_DAY) {
-                        val b = rawBuckets[idx]
-                        b.count = parts[1].toIntOrNull() ?: 1
-                        b.solarSum = parts[2].toLongOrNull() ?: 0L
-                        b.houseSum = parts[3].toLongOrNull() ?: 0L
-                        b.importSum = parts[4].toLongOrNull() ?: 0L
+    @Synchronized fun breakInterval() { previous = null }
+
+    @Synchronized fun record(snapshot: EnergySnapshot, nowMillis: Long) {
+        selectDate(nowMillis)
+        val b = day.buckets[getMinuteOfDay(nowMillis) / 15]
+        val t = day.totals
+        val solar = snapshot.productionW.coerceAtLeast(0)
+        b[0]++
+        b[1] += solar.toLong()
+        snapshot.houseW?.let { b[2]++; b[3] += it.toLong() }
+        if (snapshot.hasMeter) {
+            b[4]++
+            b[5] += (-snapshot.gridW).coerceAtLeast(0).toLong()
+            b[6] += snapshot.gridW.coerceAtLeast(0).toLong()
+        }
+        t[PEAK] = maxOf(t[PEAK], solar.toLong())
+        if (snapshot.dailyAvailable) t[COUNTER] = snapshot.producedTodayWh else t[COUNTER] = -1
+        previous?.let { (whenMs, last) ->
+            val dt = nowMillis - whenMs
+            if (dt in 1..MAX_INTERVAL_MS) {
+                // Integración trapezoidal. No interpolar durante desconexiones ni cambios de día.
+                fun add(index: Int, a: Int, z: Int) { t[index] += (a.toLong() + z) * dt / 2 }
+                add(SOLAR, last.productionW, solar)
+                t[SOLAR_MS] += dt
+                val h = snapshot.houseW
+                val oldH = last.houseW
+                if (oldH != null && h != null) {
+                    add(HOUSE, oldH, h)
+                    t[HOUSE_MS] += dt
+                    if (!snapshot.batteryConfigured && !last.batteryConfigured && snapshot.hasMeter && last.hasMeter) {
+                        t[PAIRED_MS] += dt
+                        add(USED, min(last.productionW, oldH), min(solar, h))
+                        add(PAIRED_SOLAR, last.productionW, solar)
+                        add(PAIRED_HOUSE, oldH, h)
                     }
                 }
+                if (last.hasMeter && snapshot.hasMeter) {
+                    add(IMPORT, (-last.gridW).coerceAtLeast(0), (-snapshot.gridW).coerceAtLeast(0))
+                    add(EXPORT, last.gridW.coerceAtLeast(0), snapshot.gridW.coerceAtLeast(0))
+                    t[GRID_MS] += dt
+                }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "No se pudo cargar el archivo de línea de tiempo: ${e.message}")
-            currentDate = formatDate(System.currentTimeMillis())
         }
+        previous = nowMillis to snapshot
+        dirty = true
+        if (savedAt == 0L || nowMillis - savedAt >= 60_000) {
+            persist()
+            savedAt = nowMillis
+        }
+    }
+
+    @Synchronized fun getTimelineSeries(nowMillis: Long = System.currentTimeMillis()): TimelineSeries {
+        selectDate(nowMillis)
+        val minute = getMinuteOfDay(nowMillis)
+        val t = day.totals
+        val buckets = day.buckets.mapIndexed { i, b ->
+            fun avg(sum: Int, count: Int) = (b[sum] / b[count].coerceAtLeast(1)).toInt()
+            TimelineBucket(i, avg(1,0), avg(3,2), avg(5,4), b[0] > 0, avg(6,4), b[2] > 0, b[4] > 0)
+        }
+        val peak = buckets.maxOf { maxOf(it.solarW, it.houseW, it.gridImportW, it.gridExportW) }
+        fun percent(index: Int) = t[index].takeIf { it > 0 }?.let { 100f * t[USED] / it }
+        val info = day.summary()
+        return TimelineSeries(buckets, minute / 15, minute, maxOf(MIN_MAX_POWER_W, (peak + 499) / 500 * 500),
+            info.solar, t[HOUSE] / KWH, t[IMPORT] / KWH, buckets.any { it.hasData }, t[EXPORT] / KWH,
+            t[PEAK].toInt(), t[SOLAR_MS], t[HOUSE_MS], t[GRID_MS], info.measured,
+            percent(PAIRED_SOLAR), percent(PAIRED_HOUSE), history.toList(), info.usedKwh)
+    }
+
+    // Solo cubetas cerradas y vacías. Nunca reemplazar una medición local.
+    @Synchronized fun recover(samples: List<Pair<Long, EnergySnapshot>>, now: Long): Int {
+        if (day.date > formatDate(now)) return 0
+        selectDate(now)
+        val current = getMinuteOfDay(now) / 15
+        val missing = day.buckets.map { it[0] == 0L }
+        val before = previous
+        val oldSaved = savedAt
+        savedAt = now
+        previous = null
+        var count = 0
+        try {
+            for ((time, sample) in samples) {
+                val i = getMinuteOfDay(time) / 15
+                if (time >= now || formatDate(time) != day.date || i >= current || !missing[i]) continue
+                record(sample, time)
+                count++
+            }
+        } finally {
+            previous = before
+            savedAt = oldSaved
+            persist()
+        }
+        return count
+    }
+
+    @Synchronized fun persist() {
+        val file = storageFile ?: return
+        if (!dirty || day.date.isEmpty()) return
+        try {
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.bufferedWriter().use { out ->
+                out.appendLine(day.date)
+                out.appendLine(day.totals.joinToString(","))
+                day.buckets.forEachIndexed { i, b -> if (b[0] > 0) out.appendLine("$i," + b.joinToString(",")) }
+                history.forEach { out.appendLine("D,${it.date},${it.solar},${it.measured},${it.duration},${it.usedKwh ?: ""}") }
+            }
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            dirty = false
+        } catch (_: java.io.IOException) { /* Reintentar en el siguiente guardado. */ }
     }
 
     companion object {
-        const val INTERVAL_MINUTES = 15
-        const val BUCKETS_PER_DAY = 24 * (60 / INTERVAL_MINUTES) // 96
-        const val HOURS_PER_BUCKET = INTERVAL_MINUTES / 60f // 0.25f
         const val MIN_MAX_POWER_W = 2000
-        const val ACTIVE_W = 5
-        private const val TAG = "SolarDream"
-        private const val FILE_NAME = "daily_timeline.json"
+        const val MAX_INTERVAL_MS = 30_000L
+        private const val KWH = 3_600_000_000f
+        private const val SOLAR = 0
+        private const val HOUSE = 1
+        private const val IMPORT = 2
+        private const val EXPORT = 3
+        private const val SOLAR_MS = 4
+        private const val HOUSE_MS = 5
+        private const val GRID_MS = 6
+        private const val PEAK = 7
+        private const val COUNTER = 8
+        private const val USED = 9
+        private const val PAIRED_SOLAR = 10
+        private const val PAIRED_HOUSE = 11
+        private const val PAIRED_MS = 12
 
-        private var instance: DailyTimelineTracker? = null
-
-        @Synchronized
-        fun getOrCreate(context: Context): DailyTimelineTracker {
-            return instance ?: run {
-                val file = File(context.filesDir, FILE_NAME)
-                DailyTimelineTracker(file).also { instance = it }
-            }
-        }
-
-        fun formatDate(millis: Long): String {
-            return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
-        }
-
-        fun getMinuteOfDay(millis: Long): Int {
-            val cal = Calendar.getInstance().apply { timeInMillis = millis }
-            return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        }
+        private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+        fun formatDate(ms: Long) = local(ms).toLocalDate().toString()
+        fun getMinuteOfDay(ms: Long) = local(ms).toLocalTime().toSecondOfDay() / 60
     }
 }

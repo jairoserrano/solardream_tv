@@ -15,3 +15,9 @@ play_service_account.json
 tools/.venv/
 .superpowers/
 captures/
+
+# Local recorder
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm

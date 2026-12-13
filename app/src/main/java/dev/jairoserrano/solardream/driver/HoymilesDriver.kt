@@ -4,8 +4,7 @@ import dev.jairoserrano.solardream.dtu.DtuClient
 import dev.jairoserrano.solardream.model.EnergyModel
 import dev.jairoserrano.solardream.model.EnergySnapshot
 import dev.jairoserrano.solardream.model.MeterConvention
-import java.net.InetSocketAddress
-import java.net.Socket
+
 
 /**
  * Driver para DTU Hoymiles (DTU-Pro, DTU-WLite) mediante protocolo local TCP (puerto 10081).
@@ -17,11 +16,13 @@ class HoymilesDriver : InverterDriver {
 
     private val model = EnergyModel(MeterConvention.CALIBRATED)
 
+    private var first: Pair<String, EnergySnapshot>? = null
+
     override fun probe(host: String): Boolean {
         return try {
-            val socket = Socket()
-            socket.connect(InetSocketAddress(host, defaultPort), 1200)
-            socket.close()
+            val sample = read(host)
+            if (sample.timestampSec <= 0) return false
+            first = host to sample
             true
         } catch (_: Exception) {
             false
@@ -29,6 +30,12 @@ class HoymilesDriver : InverterDriver {
     }
 
     override fun readSnapshot(host: String): EnergySnapshot {
+        val cached = first
+        first = null
+        return cached?.takeIf { it.first == host }?.second ?: read(host)
+    }
+
+    private fun read(host: String): EnergySnapshot {
         val client = DtuClient(host, defaultPort)
         val raw = client.readRealData()
         return model.toSnapshot(raw)

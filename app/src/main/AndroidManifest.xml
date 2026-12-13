@@ -12,10 +12,11 @@
         android:required="false" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:banner="@drawable/banner"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/solar_launcher"
+        android:roundIcon="@mipmap/solar_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
@@ -24,8 +25,7 @@
         <activity
             android:name=".MainActivity"
             android:banner="@drawable/banner"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/app_name"
+            android:icon="@mipmap/solar_launcher"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -38,7 +38,7 @@
         <service
             android:name=".SolarDreamService"
             android:banner="@drawable/banner"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/solar_launcher"
             android:label="@string/app_name"
             android:description="@string/screensaver_description"
             android:exported="true"

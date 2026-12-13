@@ -76,7 +76,7 @@ object DemoScenes {
             totalHouseWh += houseW * 0.25
             totalImportWh += gridImportW * 0.25
 
-            buckets.add(TimelineBucket(i, solarW, houseW, gridImportW, true))
+            buckets.add(TimelineBucket(i, solarW, houseW, gridImportW, true, max(0, solarW - houseW)))
         }
 
         return TimelineSeries(
@@ -87,7 +87,12 @@ object DemoScenes {
             todaySolarKwh = (totalSolarWh / 1000.0).toFloat(),
             todayHouseKwh = (totalHouseWh / 1000.0).toFloat(),
             todayImportKwh = (totalImportWh / 1000.0).toFloat(),
-            hasAnyData = true
+            hasAnyData = true,
+            solarMs = currentMinute * 60000L, houseMs = currentMinute * 60000L, gridMs = currentMinute * 60000L,
+            exportKwh = buckets.sumOf { it.gridExportW } / 4000f,
+            peakW = buckets.maxOf { it.solarW },
+            selfUse = if (totalSolarWh > 0) (100 * (totalHouseWh - totalImportWh) / totalSolarWh).toFloat() else null,
+            autonomy = (100 * (totalHouseWh - totalImportWh) / totalHouseWh).toFloat(),
         )
     }
 
@@ -130,9 +135,9 @@ object DemoScenes {
             maxCeilingW = 3500
         )
         return FlowState(
-            panelsText = String.format(locale, "1.75 kW"),
+            panelsText = String.format(locale, "1.70 kW"),
             houseText = String.format(locale, "1.70 kW"),
-            gridText = String.format(locale, "0.05 kW"),
+            gridText = String.format(locale, "0.00 kW"),
             gridLabel = if (isEs) "Red" else "Grid",
             panelsToHouse = Arrow.FORWARD,
             houseGrid = Arrow.OFF,
@@ -185,6 +190,10 @@ object DemoScenes {
             maxCeilingW = 3000
         )
         return FlowState(
+            sample = dev.jairoserrano.solardream.model.EnergySnapshot(650,-1250,1900,4800,0,true,
+                batteryConfigured = true,batteryPercent = 68,batteryW = 0),
+            sources = listOf(dev.jairoserrano.solardream.model.SourceStatus("Demo A",400),
+                dev.jairoserrano.solardream.model.SourceStatus("Demo B",250)),
             panelsText = String.format(locale, "0.65 kW"),
             houseText = String.format(locale, "1.90 kW"),
             gridText = String.format(locale, "1.25 kW"),

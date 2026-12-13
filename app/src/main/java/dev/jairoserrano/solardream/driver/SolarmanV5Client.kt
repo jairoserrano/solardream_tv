@@ -36,7 +36,14 @@ class SolarmanV5Client(private val timeoutMs: Int = 3000) {
             out.flush()
 
             val buffer = ByteArray(1024)
-            val bytesRead = inStream.read(buffer)
+            inStream.readFully(buffer, 0, 3)
+            val bytesRead = 13 + (buffer[1].toInt() and 255) + ((buffer[2].toInt() and 255) shl 8)
+            require(bytesRead in 29..buffer.size)
+            inStream.readFully(buffer, 3, bytesRead - 3)
+            if (loggerSerial != 0L) require((7..10).all { buffer[it] == requestFrame[it] })
+            val checksum = (1 until bytesRead - 2).sumOf { buffer[it].toInt() and 255 } and 255
+            require(checksum == (buffer[bytesRead - 2].toInt() and 255))
+            require((buffer[25].toInt() and 255) == unitId)
             if (bytesRead < 29) {
                 throw IllegalStateException("Solarman response too short: $bytesRead bytes")
             }
@@ -82,16 +89,16 @@ class SolarmanV5Client(private val timeoutMs: Int = 3000) {
             modbusRtu[6] = (modbusCrc and 0xFF).toByte() // CRC LSB first
             modbusRtu[7] = (modbusCrc ushr 8).toByte()
 
-            // Solarman header (11 bytes) + payload control (14 bytes) + Modbus (8 bytes) + checksum(1) + tail(1)
-            // Payload length is from offset 11 to end of modbus (14 + 8 = 22 bytes)
-            val payloadLen = 14 + modbusRtu.size
-            val frame = ByteArray(1 + 2 + 2 + 2 + 4 + 1 + 2 + 4 + 4 + modbusRtu.size + 1 + 1)
+            // Solarman header (11 bytes) + payload control (15 bytes) + Modbus (8 bytes) + checksum(1) + tail(1)
+            // Payload length is from offset 11 to end of modbus (15 + 8 = 23 bytes)
+            val payloadLen = 15 + modbusRtu.size
+            val frame = ByteArray(13 + payloadLen)
 
             frame[0] = 0xA5.toByte() // Header start
             frame[1] = (payloadLen and 0xFF).toByte() // Length LSB
             frame[2] = (payloadLen ushr 8).toByte() // Length MSB
-            frame[3] = 0x45.toByte() // Control code / protocol
-            frame[4] = 0x10.toByte()
+            frame[3] = 0x10.toByte() // Control code / protocol
+            frame[4] = 0x45.toByte()
             frame[5] = 0x01.toByte() // Sequence
             frame[6] = 0x00.toByte()
 
@@ -103,22 +110,22 @@ class SolarmanV5Client(private val timeoutMs: Int = 3000) {
 
             // Frame Type & Sensor Type
             frame[11] = 0x02.toByte() // Request
-            frame[12] = 0x02.toByte() // Inverter
+            frame[12] = 0x00.toByte() // Inverter
             frame[13] = 0x00.toByte()
 
             // Timestamps / offsets (zeros)
-            for (i in 14..21) frame[i] = 0
+            for (i in 14..25) frame[i] = 0
 
-            // Copy Modbus RTU payload starting at index 22
-            System.arraycopy(modbusRtu, 0, frame, 22, modbusRtu.size)
+            // Copy Modbus RTU payload starting at index 26
+            System.arraycopy(modbusRtu, 0, frame, 26, modbusRtu.size)
 
             // Compute Solarman checksum (sum of bytes from index 1 to end of modbus payload, mod 256)
             var checksum = 0
-            for (i in 1 until 22 + modbusRtu.size) {
+            for (i in 1 until 26 + modbusRtu.size) {
                 checksum += (frame[i].toInt() and 0xFF)
             }
-            frame[22 + modbusRtu.size] = (checksum and 0xFF).toByte()
-            frame[22 + modbusRtu.size + 1] = 0x15.toByte() // Tail
+            frame[26 + modbusRtu.size] = (checksum and 0xFF).toByte()
+            frame[26 + modbusRtu.size + 1] = 0x15.toByte() // Tail
 
             return frame
         }
@@ -141,6 +148,8 @@ class SolarmanV5Client(private val timeoutMs: Int = 3000) {
             }
 
             val byteCount = buffer[modbusOffset + 2].toInt() and 0xFF
+            require(fc == 3 && byteCount == expectedQuantity * 2)
+            require(length <= buffer.size && length >= modbusOffset + 3 + byteCount + 4)
             val regCount = byteCount / 2
             val registers = IntArray(regCount)
 

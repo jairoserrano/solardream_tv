@@ -10,94 +10,45 @@ import kotlin.math.max
 class DeyeSolarmanDriver(
     private val solarmanClient: SolarmanV5Client = SolarmanV5Client(),
     private val modbusClient: ModbusTcpClient = ModbusTcpClient(),
+    private val serial: Long = 0,
+    private val hybrid: Boolean = false,
 ) : InverterDriver {
-    override val id: String = "DEYE"
+    override val id: String = if (hybrid) "DEYE_HYBRID" else "DEYE"
     override val displayName: String = "Deye / SunSynk"
     override val defaultPort: Int = 8899
 
-    override fun probe(host: String): Boolean {
-        // 1. Probar puerto Solarman V5 (8899)
-        if (solarmanClient.ping(host, 8899)) {
-            return try {
-                val regs = solarmanClient.readHoldingRegisters(host, port = 8899, startAddress = 60, quantity = 5)
-                regs.isNotEmpty()
-            } catch (_: Exception) {
-                true // El puerto 8899 abierto es distintivo de registradores Solarman
-            }
-        }
-        // 2. Probar si tiene Modbus TCP directo en 502
-        if (modbusClient.ping(host, 502)) {
-            return try {
-                val regs = modbusClient.readRegisters(host, port = 502, unitId = 1, functionCode = 0x03, startAddress = 60, quantity = 5)
-                regs.isNotEmpty()
-            } catch (_: Exception) {
-                false
-            }
-        }
-        return false
-    }
+    // Un bloque Modbus legible no identifica al fabricante. Selección explícita.
+    override fun probe(host: String) = false
 
     override fun readSnapshot(host: String): EnergySnapshot {
-        val useSolarman = solarmanClient.ping(host, 8899)
+        val logger = serial != 0L || solarmanClient.ping(host, 8899)
+        fun block(start: Int, count: Int) = if (logger)
+            solarmanClient.readHoldingRegisters(host, loggerSerial = serial, startAddress = start, quantity = count)
+        else modbusClient.readRegisters(host, startAddress = start, quantity = count)
+        return if (hybrid) decodeHybrid(block(169, 22))
+        else decode(block(60, 52), runCatching { block(175, 16) }.getOrNull())
+    }
 
-        // Lectura de bloque solar y energia (Registros 60 a 111)
-        val block1 = if (useSolarman) {
-            solarmanClient.readHoldingRegisters(host, port = 8899, startAddress = 60, quantity = 52)
-        } else {
-            modbusClient.readRegisters(host, port = 502, unitId = 1, functionCode = 0x03, startAddress = 60, quantity = 52)
-        }
+    // Deye/Sunsynk single phase, dos MPPT. No usar con el mapa trifásico.
+    internal fun decodeHybrid(regs: IntArray): EnergySnapshot {
+        require(regs.size == 22)
+        fun signed(address: Int) = regs[address - 169].takeUnless { it == 0x8000 }?.toShort()?.toInt()
+        val pv = regs[17] + regs[18]
+        require(regs[17] in 0..32767 && regs[18] in 0..32767)
+        val grid = signed(169)?.let { -it }
+        val load = signed(178)?.takeIf { it >= 0 }
+        val base = EnergySnapshot(pv, grid ?: 0, load, 0, System.currentTimeMillis()/1000,
+            grid != null, dailyAvailable = false, houseEstimated = load == null && grid != null)
+        return dev.jairoserrano.solardream.model.Plant.battery(base, regs[15].takeIf { it in 0..100 }, signed(190))
+    }
 
-        // Reg 60: Energia del dia en 0.1 kWh -> Wh
-        val todayYieldWh = if (block1.isNotEmpty()) block1[0].toLong() * 100L else 0L
-
-        // Reg 108 (offset 48) y Reg 109 (offset 49): PV1 y PV2 en Watts
-        val pv1 = if (block1.size > 48) block1[48] else 0
-        val pv2 = if (block1.size > 49) block1[49] else 0
-        var productionW = pv1 + pv2
-        if (productionW == 0 && block1.size > 5) {
-            // Fallback a potencia total AC en reg 65 (offset 5)
-            productionW = block1[5]
-        }
-
-        // Lectura de bloque de red y carga (Registros 175 a 191)
-        var gridW = 0
-        var houseW: Int? = null
-        var hasMeter = false
-
-        try {
-            val block2 = if (useSolarman) {
-                solarmanClient.readHoldingRegisters(host, port = 8899, startAddress = 175, quantity = 16)
-            } else {
-                modbusClient.readRegisters(host, port = 502, unitId = 1, functionCode = 0x03, startAddress = 175, quantity = 16)
-            }
-
-            if (block2.isNotEmpty()) {
-                // Reg 178 (offset 3): Consumo total del hogar en Watts
-                if (block2.size > 3 && block2[3] > 0) {
-                    houseW = block2[3]
-                    hasMeter = true
-                }
-                // Reg 189 (offset 14): Potencia de red (CT) entero con signo (positivo exporta, negativo importa)
-                if (block2.size > 14) {
-                    gridW = block2[14].toShort().toInt()
-                    hasMeter = true
-                }
-            }
-        } catch (_: Exception) {
-            // Sin medidor CT conectado
-        }
-
-        if (houseW == null) {
-            houseW = max(0, productionW - gridW)
-        }
-
-        return EnergySnapshot(
-            productionW = max(0, productionW),
-            gridW = gridW,
-            houseW = houseW,
-            producedTodayWh = todayYieldWh,
-            timestampSec = System.currentTimeMillis() / 1000L,
-            hasMeter = hasMeter,
-        )
+    internal fun decode(block1: IntArray, block2: IntArray?): EnergySnapshot {
+        require(block1.size >= 50)
+        val pv = (block1[48] + block1[49]).takeIf { it > 0 } ?: block1[5]
+        val grid = block2?.getOrNull(14)?.takeUnless { it == 0x8000 }?.toShort()?.toInt()
+        val load = block2?.getOrNull(3)?.takeIf { it in 1..65534 }
+        return EnergySnapshot(pv, grid ?: 0, load ?: grid?.let { max(0, pv - it) },
+            block1[0].toLong() * 100, System.currentTimeMillis() / 1000, grid != null,
+            houseEstimated = load == null && grid != null)
     }
 }

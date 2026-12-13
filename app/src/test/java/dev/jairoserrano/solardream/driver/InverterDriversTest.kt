@@ -21,8 +21,11 @@ class InverterDriversTest {
         // Verificaciones de estructura
         assertEquals(0xA5.toByte(), frame[0]) // Start byte
         assertEquals(0x15.toByte(), frame[frame.size - 1]) // Tail byte
-        assertEquals(0x45.toByte(), frame[3]) // Control code
-        assertEquals(0x10.toByte(), frame[4])
+        assertEquals(0x10.toByte(), frame[3]) // Control code
+        assertEquals(0x45.toByte(), frame[4])
+        assertEquals(36, frame.size)
+        assertEquals(23, frame[1].toInt())
+        assertEquals(3, frame[27].toInt())
 
         // Verificacion de checksum
         var sum = 0

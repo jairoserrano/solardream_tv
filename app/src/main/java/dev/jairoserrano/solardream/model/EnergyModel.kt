@@ -23,7 +23,7 @@ class EnergyModel(private val convention: MeterConvention = MeterConvention.CALI
             producedTodayWh = (raw.dtuDailyEnergy * convention.dailyEnergyWhPerUnit).roundToLong(),
             timestampSec = raw.timestamp,
             hasMeter = hasMeter,
+            houseEstimated = hasMeter,
         )
     }
 }
-

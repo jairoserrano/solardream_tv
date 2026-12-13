@@ -11,5 +11,9 @@ data class EnergySnapshot(
     val producedTodayWh: Long,
     val timestampSec: Long,
     val hasMeter: Boolean,
+    val dailyAvailable: Boolean = true,
+    val batteryPercent: Int? = null,
+    val batteryW: Int? = null, // positivo: descarga; negativo: carga
+    val batteryConfigured: Boolean = false,
+    val houseEstimated: Boolean = false,
 )
-

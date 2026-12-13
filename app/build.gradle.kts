@@ -20,8 +20,8 @@ android {
         applicationId = "dev.jairoserrano.solardream"
         minSdk = 31
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.2.1"
+        versionCode = 7
+        versionName = "2.0.0"
     }
 
     signingConfigs {

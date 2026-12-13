@@ -63,7 +63,7 @@ class ModbusTcpClient(private val timeoutMs: Int = 3000) {
             val respLen = ((header[4].toInt() and 0xFF) shl 8) or (header[5].toInt() and 0xFF)
             val respUnit = header[6].toInt() and 0xFF
 
-            if (respProto != 0 || respLen < 2) {
+            if (respProto != 0 || respLen < 2 || respTxId != transactionId || respUnit != unitId) {
                 throw IllegalStateException("Invalid Modbus TCP header: proto=$respProto, len=$respLen")
             }
 
@@ -78,7 +78,7 @@ class ModbusTcpClient(private val timeoutMs: Int = 3000) {
             }
 
             val byteCount = inStream.readUnsignedByte()
-            if (byteCount != quantity * 2) {
+            if (byteCount != quantity * 2 || respLen != byteCount + 3) {
                 throw IllegalStateException("Byte count mismatch: expected ${quantity * 2}, got $byteCount")
             }
 

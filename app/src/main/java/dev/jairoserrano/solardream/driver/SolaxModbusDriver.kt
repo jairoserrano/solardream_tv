@@ -11,21 +11,8 @@ class SolaxModbusDriver(private val client: ModbusTcpClient = ModbusTcpClient())
     override val displayName: String = "SolaX Inverter"
     override val defaultPort: Int = 502
 
-    override fun probe(host: String): Boolean {
-        if (!client.ping(host, defaultPort)) return false
-        return try {
-            // Intenta leer los primeros registros de SolaX (FC 0x04 o 0x03)
-            val regs = client.readRegisters(host, port = defaultPort, unitId = 1, functionCode = 0x04, startAddress = 0, quantity = 15)
-            regs.isNotEmpty()
-        } catch (_: Exception) {
-            try {
-                val regs = client.readRegisters(host, port = defaultPort, unitId = 1, functionCode = 0x03, startAddress = 0, quantity = 15)
-                regs.isNotEmpty()
-            } catch (_: Exception) {
-                false
-            }
-        }
-    }
+    // El mapa genérico no aporta una firma inequívoca.
+    override fun probe(host: String) = false
 
     override fun readSnapshot(host: String): EnergySnapshot {
         // Intenta primero con Input Registers (0x04), luego Holding Registers (0x03)
@@ -35,6 +22,11 @@ class SolaxModbusDriver(private val client: ModbusTcpClient = ModbusTcpClient())
             client.readRegisters(host, port = defaultPort, unitId = 1, functionCode = 0x03, startAddress = 0, quantity = 25)
         }
 
+        return decode(regs)
+    }
+
+    internal fun decode(regs: IntArray): EnergySnapshot {
+        require(regs.size >= 21)
         val pv1 = if (regs.size > 8) regs[8] else 0
         val pv2 = if (regs.size > 9) regs[9] else 0
         val productionW = max(0, pv1 + pv2)
@@ -48,7 +40,7 @@ class SolaxModbusDriver(private val client: ModbusTcpClient = ModbusTcpClient())
 
         // Consumo del hogar (si tiene CT/medidor en reg 20, de lo contrario calculado: produccion - exportacion)
         val houseMeter = if (regs.size > 20 && regs[20] in 1..50000) regs[20] else null
-        val houseW = houseMeter ?: max(0, productionW - gridW)
+        val houseW = houseMeter ?: if (rawGrid != 0) max(0, productionW - gridW) else null
 
         return EnergySnapshot(
             productionW = productionW,
@@ -56,6 +48,7 @@ class SolaxModbusDriver(private val client: ModbusTcpClient = ModbusTcpClient())
             houseW = houseW,
             producedTodayWh = todayYield,
             timestampSec = System.currentTimeMillis() / 1000L,
+            houseEstimated = houseMeter == null && houseW != null,
             hasMeter = houseMeter != null || rawGrid != 0,
         )
     }
