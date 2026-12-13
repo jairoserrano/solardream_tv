@@ -2,6 +2,7 @@ package dev.jairoserrano.solardream
 
 import dev.jairoserrano.solardream.driver.DeyeSolarmanDriver
 import dev.jairoserrano.solardream.model.*
+import dev.jairoserrano.solardream.ui.DemoScenes
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -11,6 +12,21 @@ class OutlookTest {
     private val date = LocalDate.of(2026,12,13)
     private val now = date.atTime(12,0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val sample = EnergySnapshot(4000,1000,3000,0,0,true,dailyAvailable=false,houseEstimated=true)
+
+    @Test fun demoForecastMatchesCartagenaMorning() {
+        val weather = DemoScenes.cloudyWeather()
+        val time = DemoScenes.cloudyTime
+        val start = time.toEpochSecond()
+        assertEquals("10:20", DemoScenes.getScene(4, false).corner)
+        assertEquals("America/Bogota", weather.zone)
+        assertNotNull(weather.sun(start))
+        val hours = weather.next(start)
+        assertEquals((11..16).toList(), hours.map {
+            java.time.Instant.ofEpochSecond(it.start).atZone(ZoneId.of(weather.zone)).hour
+        })
+        assertTrue(hours.all { weather.sun(it.start) != null })
+        assertEquals(hours[3], weather.best(start))
+    }
 
     @Test fun repeatedTimeIsNotRepeatedPower() {
         val clock = Freshness()

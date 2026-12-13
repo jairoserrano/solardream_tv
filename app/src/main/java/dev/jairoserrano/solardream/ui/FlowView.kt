@@ -289,7 +289,7 @@ class FlowView(context: Context) : View(context) {
 
     private fun skyMotion(c: Canvas, time: Long) {
         val w = weather ?: return
-        val now = System.currentTimeMillis() / 1000
+        val now = if (state.demo) DemoScenes.cloudyTime.toEpochSecond() else System.currentTimeMillis() / 1000
         val phase = w.sun(now)
         if (phase != null && w.day) {
             val x = 145f + phase * 1310f

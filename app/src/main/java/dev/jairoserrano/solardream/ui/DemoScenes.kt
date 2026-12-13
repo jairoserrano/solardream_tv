@@ -1,7 +1,10 @@
 package dev.jairoserrano.solardream.ui
 
+import dev.jairoserrano.solardream.SolarHour
+import dev.jairoserrano.solardream.Weather
 import dev.jairoserrano.solardream.model.TimelineBucket
 import dev.jairoserrano.solardream.model.TimelineSeries
+import java.time.ZonedDateTime
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.max
@@ -11,6 +14,19 @@ import kotlin.math.sin
  * Escenarios realistas para capturas de pantalla de la tienda Google Play Store.
  */
 object DemoScenes {
+    // Keep the sample forecast, sun and readings on the same Cartagena morning.
+    val cloudyTime = ZonedDateTime.parse("2026-12-13T10:20-05:00[America/Bogota]")
+
+    fun cloudyWeather(): Weather {
+        val next = cloudyTime.withMinute(0).plusHours(1)
+        val hours = listOf(240,410,530,670,465,290).mapIndexed { i, rad ->
+            SolarHour(next.plusHours(i.toLong()).toEpochSecond(),rad,28+i/2,75-i*8)
+        }
+        return Weather("Cartagena",28,61,91,true,32,83,14,
+            sunrise = cloudyTime.withHour(6).withMinute(10).toEpochSecond(),
+            sunset = cloudyTime.withHour(17).withMinute(40).toEpochSecond(),
+            hours = hours, zone = cloudyTime.zone.id)
+    }
 
     fun getScene(sceneIndex: Int, isEnglish: Boolean): FlowState {
         val locale = if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("es")
@@ -181,7 +197,7 @@ object DemoScenes {
     private fun sceneCloudyDay(locale: Locale): FlowState {
         val isEs = locale.language.lowercase() == "es"
         val timeline = generateTimeline(
-            currentMinute = 620, // 10:20
+            currentMinute = cloudyTime.hour * 60 + cloudyTime.minute,
             peakSolarW = 2500,
             baseHouseW = 450,
             noonHouseW = 1900,
@@ -203,7 +219,7 @@ object DemoScenes {
             gridMode = GridMode.IMPORT,
             dimmed = false,
             footer = if (isEs) "El sol y la red alimentan tu hogar" else "Sun and grid powering your home together",
-            corner = "10:20",
+            corner = cloudyTime.toLocalTime().toString(),
             todayText = "4.8",
             timeline = timeline
         )

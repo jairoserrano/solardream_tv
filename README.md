@@ -1,8 +1,14 @@
-# SolarDream TV · 2.0.0
+# SolarDream TV · 2.0.1
 
 Monitor de energía y protector de pantalla para Android TV y Google TV (Android 12 o posterior). Kotlin y Canvas nativos. Las lecturas directas funcionan en la red local sin cuentas. El clima y Home Assistant son opcionales.
 
-La versión **2.0.0 (7)** reúne las vistas de TV, energía, previsión y el [diseño y configuración del registrador opcional](docs/recorder.md).
+La versión **2.0.1 (9)** corrige el arranque en Android 12 y sincroniza la previsión solar de la demostración con la hora de la escena. Consulta el [diseño y configuración del registrador opcional](docs/recorder.md).
+
+[Ficha y ocho capturas de Google Play](play_store_assets/STORE_LISTING.md) · [Privacidad](PRIVACY_POLICY.md)
+
+![Solar Dream en Android TV. La vista Live muestra producción, consumo y excedentes con datos simulados.](play_store_assets/tv_screenshot_1920x1080.jpg)
+
+Al actualizar desde 1.x, el historial de energía anterior no se importa.
 
 ## Primer uso
 

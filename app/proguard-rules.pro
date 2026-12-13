@@ -1,15 +1,4 @@
-# SolarDream ProGuard / R8 Rules
-
-# Preserve Android components
--keep public class * extends android.app.Activity
--keep public class * extends android.service.dreams.DreamService
--keep public class * extends android.view.View
-
-# Preserve models, drivers and UI
--keep class dev.jairoserrano.solardream.model.** { *; }
--keep class dev.jairoserrano.solardream.ui.** { *; }
--keep class dev.jairoserrano.solardream.dtu.** { *; }
--keep class dev.jairoserrano.solardream.driver.** { *; }
-
-# Preserve line numbers and source file attributes for debug stack traces
+# AAPT genera las reglas de entrada de MainActivity y SolarDreamService
+# desde el manifiesto. Las vistas y los drivers se instancian directamente.
+# Conservar la información necesaria para reconstruir trazas con mapping.txt.
 -keepattributes SourceFile,LineNumberTable

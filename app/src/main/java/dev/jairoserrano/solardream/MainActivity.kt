@@ -35,8 +35,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.insetsController?.hide(android.view.WindowInsets.Type.systemBars())
         createView()
+        // Android 12 needs the decor view installed before accessing the insets controller.
+        window.insetsController?.hide(android.view.WindowInsets.Type.systemBars())
     }
 
     private fun createView() {
@@ -47,14 +48,7 @@ class MainActivity : Activity() {
             val index = demo
             flow.render(DemoScenes.getScene(index, index in 7..8 || !es).copy(demo=true))
             if (index in 7..8) flow.mode = index - 6
-            if (index == 4) {
-                val now = System.currentTimeMillis()/1000
-                val next = now - now%3600 + 3600
-                val hours = listOf(240,410,530,670,465,290).mapIndexed { i,rad ->
-                    SolarHour(next+i*3600,rad,28+i/2,75-i*8)
-                }
-                flow.weather(Weather("Cartagena",28,61,91,true,32,83,14,now-14400,now+28800,hours))
-            }
+            if (index == 4) flow.weather(DemoScenes.cloudyWeather())
             if (index == 5) flow.post { if (!isFinishing && !isDestroyed) settings() }
         }
     }

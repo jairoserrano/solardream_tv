@@ -30,7 +30,7 @@ internal class OutlookRenderer(private val es: Boolean) {
     }
 
     fun draw(canvas: Canvas, state: FlowState, weather: Weather?, site: Site) = with(canvas) {
-        val now = Instant.now()
+        val now = if (state.demo && weather != null) DemoScenes.cloudyTime.toInstant() else Instant.now()
         val local = now.atZone(ZoneId.systemDefault()).toLocalDate()
         val zone = runCatching { ZoneId.of(weather?.zone ?: "UTC") }.getOrDefault(ZoneId.systemDefault())
         fun hour(sec: Long?) = sec?.let { clock.format(Instant.ofEpochSecond(it).atZone(zone)) } ?: "—"
