@@ -5,9 +5,13 @@ import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -17,8 +21,11 @@ import dev.jairoserrano.solardream.model.Plant
 import dev.jairoserrano.solardream.model.Site
 import dev.jairoserrano.solardream.ui.DemoScenes
 import dev.jairoserrano.solardream.ui.FlowView
+import dev.jairoserrano.solardream.ui.QrCode
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var flow: FlowView
@@ -26,6 +33,8 @@ class MainActivity : Activity() {
     private var dialog: Dialog? = null
     private val tasks = Executors.newCachedThreadPool()
     private var running: Future<*>? = null
+    private var suePoller: ScheduledExecutorService? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val es get() = resources.configuration.locales[0].language == "es"
     private fun t(a: String,b: String) = if (es) a else b
     private val demo get() = intent.getIntExtra("demo_scene",0)
@@ -76,6 +85,8 @@ class MainActivity : Activity() {
         start()
     }
     override fun onStop() {
+        suePoller?.shutdownNow()
+        suePoller = null
         dialog?.dismiss()
         running?.cancel(true)
         poller?.stop()
@@ -182,6 +193,10 @@ class MainActivity : Activity() {
         action(t("Tarifa, instalación y pantalla","Tariff, site and display")) { siteSettings() }
         action(t("Inversores locales","Local inverters")) { inverterSettings() }
         action(t("Home Assistant y batería","Home Assistant and battery")) { homeSettings() }
+        action(
+            t("Enlazar con SUE","Link with SUE") +
+                (SueLink.session(this@MainActivity)?.let { "  ·  ${it.plantName}" } ?: "")
+        ) { sueSettings() }
         action(if (demo == 0) t("Demostración · clima y energía","Demo · weather and energy") else t("Salir de la demostración","Exit demo")) {
             d.dismiss()
             if (demo == 0) intent.putExtra("demo_scene",4) else intent.removeExtra("demo_scene")
@@ -346,6 +361,157 @@ class MainActivity : Activity() {
                     }
                     action(t("Volver","Back")) { homeSettings() }
                 }
+            }
+        }
+    }
+
+    private fun tvDeviceName(): String {
+        val raw = listOfNotNull(Build.MANUFACTURER, Build.MODEL)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+        return (if (raw.isNotEmpty()) "SolarDream · $raw" else "SolarDream TV").take(120)
+    }
+
+    private fun sueSettings() {
+        suePoller?.shutdownNow()
+        suePoller = null
+        val c = this@MainActivity
+        val existing = SueLink.session(c)
+        if (existing != null) {
+            panel(t("Enlace con SUE","SUE Link")) { d ->
+                note(t("Planta vinculada (solo lectura): ","Linked plant (read-only): ") + existing.plantName)
+                note(t("Servidor: ","Server: ") + existing.baseUrl)
+                note(t("Los históricos se sincronizan cada 15 minutos y sirven de respaldo si falla la lectura local.",
+                    "History syncs every 15 minutes and provides a fallback if local reading fails."))
+                action(t("Sincronizar ahora","Sync now")) { d.dismiss(); restart() }
+                action(t("Desvincular y borrar token","Unlink and remove token")) {
+                    val tokens = SueLink.tokens(c, existing)
+                    if (tokens != null) {
+                        tasks.submit { SueApi.revokeSelf(existing.baseUrl, tokens.accessToken) }
+                    }
+                    SueLink.clear(c)
+                    d.dismiss()
+                    notice(t("Pantalla desvinculada de SUE","Unlinked from SUE"))
+                    restart()
+                }
+                action(t("Cerrar","Close")) { d.dismiss() }
+            }
+            return
+        }
+
+        val deviceName = tvDeviceName()
+        load("SUE", { SueApi.startPairing(SueLink.DEFAULT_BASE_URL, deviceName) }) { start ->
+            val qrBitmap = runCatching { QrCode.encode(start.qrPayload).toBitmap(scale = 9, quietZone = 4) }.getOrNull()
+            val expiresAtMs = System.currentTimeMillis() + start.expiresIn * 1000L
+            lateinit var countdownView: TextView
+            lateinit var statusView: TextView
+            panel(t("Enlazar con SUE","Link with SUE")) { d ->
+                note(t("Abre SUE Cliente → Ajustes → Vincular SolarDream TV y escanea este código QR:",
+                    "Open SUE Cliente → Settings → Link SolarDream TV and scan this QR code:"))
+                if (qrBitmap != null) {
+                    val card = FrameLayout(context).apply {
+                        setBackgroundColor(Color.WHITE)
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                        addView(ImageView(context).apply {
+                            setImageBitmap(qrBitmap)
+                            adjustViewBounds = true
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                        }, FrameLayout.LayoutParams(dp(210), dp(210), Gravity.CENTER))
+                    }
+                    addView(card, LinearLayout.LayoutParams(-2, -2).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        topMargin = dp(8)
+                        bottomMargin = dp(10)
+                    })
+                }
+                addView(TextView(context).apply {
+                    text = start.userCode
+                    textSize = 30f
+                    letterSpacing = 0.16f
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFFFED136.toInt())
+                    setPadding(0, dp(4), 0, dp(4))
+                })
+                countdownView = TextView(context).apply {
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFFBED3E2.toInt())
+                }
+                addView(countdownView)
+                statusView = TextView(context).apply {
+                    text = t("Esperando autorización en tu teléfono…","Waiting for approval on your phone…")
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFF94DDF6.toInt())
+                    setPadding(0, dp(6), 0, dp(10))
+                }
+                addView(statusView)
+                action(t("Generar nuevo código","Generate new code")) { sueSettings() }
+                action(t("Cancelar","Cancel")) { d.dismiss() }
+
+                val scheduler = Executors.newSingleThreadScheduledExecutor()
+                suePoller = scheduler
+                d.setOnDismissListener {
+                    scheduler.shutdownNow()
+                    if (suePoller === scheduler) suePoller = null
+                }
+
+                val tickRunnable = object : Runnable {
+                    override fun run() {
+                        if (!d.isShowing || suePoller !== scheduler) return
+                        val rem = ((expiresAtMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+                        countdownView.text = t("Expira en ","Expires in ") + String.format("%d:%02d", rem / 60, rem % 60)
+                        if (rem > 0) mainHandler.postDelayed(this, 1000L)
+                    }
+                }
+                mainHandler.post(tickRunnable)
+
+                scheduler.scheduleWithFixedDelay({
+                    if (suePoller !== scheduler) return@scheduleWithFixedDelay
+                    if (System.currentTimeMillis() >= expiresAtMs) {
+                        scheduler.shutdownNow()
+                        runOnUiThread {
+                            if (d.isShowing) statusView.text = t("Código expirado. Genera uno nuevo.","Code expired. Generate a new one.")
+                        }
+                        return@scheduleWithFixedDelay
+                    }
+                    val poll = runCatching { SueApi.pollPairing(SueLink.DEFAULT_BASE_URL, start.deviceCode) }.getOrNull()
+                    when (poll?.status) {
+                        "approved" -> {
+                            val tokens = poll.tokens
+                            val plantId = poll.plantId
+                            val sessionId = poll.sessionId
+                            if (tokens != null && plantId != null && sessionId != null) {
+                                val session = SueSession(
+                                    baseUrl = SueLink.DEFAULT_BASE_URL,
+                                    plantId = plantId,
+                                    plantName = poll.plantName ?: "SUE",
+                                    sessionId = sessionId,
+                                    deviceName = deviceName,
+                                )
+                                val saved = runCatching { SueLink.save(c, session, tokens) }.isSuccess
+                                scheduler.shutdownNow()
+                                runOnUiThread {
+                                    if (!d.isShowing || isFinishing || isDestroyed) return@runOnUiThread
+                                    d.dismiss()
+                                    if (saved) {
+                                        notice(t("Vinculado a ","Linked to ") + session.plantName)
+                                        restart()
+                                    } else {
+                                        notice(t("No se pudo guardar el token seguro","Could not save secure token"))
+                                    }
+                                }
+                            }
+                        }
+                        "expired" -> {
+                            scheduler.shutdownNow()
+                            runOnUiThread {
+                                if (d.isShowing) statusView.text = t("Código expirado. Genera uno nuevo.","Code expired. Generate a new one.")
+                            }
+                        }
+                    }
+                }, start.interval.toLong(), start.interval.toLong(), TimeUnit.SECONDS)
             }
         }
     }

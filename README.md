@@ -1,8 +1,8 @@
-# SolarDream TV · 2.0.2
+# SolarDream TV · 2.1.0
 
-Monitor de energía y protector de pantalla para Android TV y Google TV (Android 12 o posterior). Kotlin y Canvas nativos. Las lecturas directas funcionan en la red local sin cuentas. El clima y Home Assistant son opcionales.
+Monitor de energía y protector de pantalla para Android TV y Google TV (Android 12 o posterior). Kotlin y Canvas nativos. Las lecturas directas funcionan en la red local sin cuentas. El clima, Home Assistant y la vinculación con SUE Clientes son opcionales.
 
-La versión **2.0.2 (10)** incorpora el [nuevo icono](play_store_assets/app_icon_512.png) y el [banner de Android TV](play_store_assets/tv_banner_1280x720.png). Consulta el [diseño y configuración del registrador opcional](docs/recorder.md).
+La versión **2.1.0 (11)** añade la vinculación opcional y segura mediante código QR con SUE Clientes para sincronizar datos diarios e históricos en modo solo lectura, manteniendo el [nuevo icono](play_store_assets/app_icon_512.png) y el [banner de Android TV](play_store_assets/tv_banner_1280x720.png). Consulta el [diseño y configuración del registrador opcional](docs/recorder.md).
 
 [Ficha y ocho capturas de Google Play](play_store_assets/STORE_LISTING.md) · [Privacidad](PRIVACY_POLICY.md)
 

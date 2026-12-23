@@ -169,6 +169,80 @@ class DailyTimelineTracker(private val storageFile: File? = null) {
         return count
     }
 
+    data class HourlyPoint(
+        val hour: Int,
+        val pvKwh: Double?,
+        val consumptionKwh: Double?,
+        val importKwh: Double?,
+        val exportKwh: Double?,
+    )
+
+    // Rellena solo cubetas cerradas y vacías de hoy usando datos horarios remotos (p. ej. SUE).
+    @Synchronized fun recoverHourly(hours: List<HourlyPoint>, dateIso: String, nowMillis: Long): Int {
+        if (day.date > formatDate(nowMillis)) return 0
+        selectDate(nowMillis)
+        if (dateIso != day.date) return 0
+        val currentBucket = getMinuteOfDay(nowMillis) / 15
+        val t = day.totals
+        var filled = 0
+        for (h in hours) {
+            if (h.hour !in 0..23) continue
+            val pvKwh = h.pvKwh ?: continue
+            val pvW = (pvKwh * 1000.0).coerceAtLeast(0.0).toLong()
+            val houseW = h.consumptionKwh?.let { (it * 1000.0).coerceAtLeast(0.0).toLong() }
+            val importW = h.importKwh?.let { (it * 1000.0).coerceAtLeast(0.0).toLong() }
+            val exportW = h.exportKwh?.let { (it * 1000.0).coerceAtLeast(0.0).toLong() }
+            val hasGrid = importW != null || exportW != null
+            for (q in 0..3) {
+                val i = h.hour * 4 + q
+                if (i >= currentBucket || day.buckets[i][0] > 0L) continue
+                val b = day.buckets[i]
+                b[0] = 1L
+                b[1] = pvW
+                if (houseW != null) { b[2] = 1L; b[3] = houseW }
+                if (hasGrid) { b[4] = 1L; b[5] = importW ?: 0L; b[6] = exportW ?: 0L }
+                t[PEAK] = maxOf(t[PEAK], pvW)
+                t[SOLAR] += pvW * QUARTER_MS
+                t[SOLAR_MS] += QUARTER_MS
+                if (houseW != null) { t[HOUSE] += houseW * QUARTER_MS; t[HOUSE_MS] += QUARTER_MS }
+                if (hasGrid) {
+                    t[IMPORT] += (importW ?: 0L) * QUARTER_MS
+                    t[EXPORT] += (exportW ?: 0L) * QUARTER_MS
+                    t[GRID_MS] += QUARTER_MS
+                }
+                filled++
+            }
+        }
+        if (filled > 0) {
+            dirty = true
+            persist()
+        }
+        return filled
+    }
+
+    // Fusiona históricos diarios remotos (últimos 31 días), priorizando mediciones reales.
+    @Synchronized fun mergeRemoteHistory(pastDays: List<DayTotal>, nowMillis: Long): Int {
+        selectDate(nowMillis)
+        val oldest = LocalDate.parse(day.date).minusDays(31).toString()
+        val byDate = history.associateBy { it.date }.toMutableMap()
+        var merged = 0
+        for (entry in pastDays) {
+            if (entry.date < oldest || entry.date >= day.date) continue
+            val existing = byDate[entry.date]
+            if (existing == null || (!existing.measured && entry.measured)) {
+                byDate[entry.date] = entry
+                merged++
+            }
+        }
+        if (merged > 0) {
+            history.clear()
+            history.addAll(byDate.values.sortedBy { it.date }.takeLast(31))
+            dirty = true
+            persist()
+        }
+        return merged
+    }
+
     @Synchronized fun persist() {
         val file = storageFile ?: return
         if (!dirty || day.date.isEmpty()) return
@@ -188,6 +262,7 @@ class DailyTimelineTracker(private val storageFile: File? = null) {
     companion object {
         const val MIN_MAX_POWER_W = 2000
         const val MAX_INTERVAL_MS = 30_000L
+        private const val QUARTER_MS = 15L * 60L * 1000L
         private const val KWH = 3_600_000_000f
         private const val SOLAR = 0
         private const val HOUSE = 1

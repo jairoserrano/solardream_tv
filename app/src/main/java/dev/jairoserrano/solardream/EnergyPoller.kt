@@ -26,10 +26,12 @@ class EnergyPoller(
     private val context = view.context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val ha = HomeAssistant.config(context)
+    private val sue = SueLink.session(context)
     private val site = DtuSettings.site(context)
     private val city = DtuSettings.city(context)
     @Volatile private var active: ScheduledExecutorService? = null
     private var weatherJob: ScheduledExecutorService? = null
+    private var sueHistoryJob: ScheduledExecutorService? = null
 
     @Synchronized fun start() {
         if (active != null) return
@@ -47,7 +49,7 @@ class EnergyPoller(
         val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
         val calibration = if (site.pvScale == 1.0 && site.gridScale == 1.0 && site.batterySign == 1 && site.serials.isEmpty()) ""
             else ":${site.pvScale}:${site.gridScale}:${site.batterySign}:${site.serials}"
-        val key = Plant.id(calibration + (if (ha?.solar.isNullOrEmpty()) "$host:$forcedDriverId" else "") + ha.toString())
+        val key = Plant.id(calibration + (if (ha?.solar.isNullOrEmpty()) "$host:$forcedDriverId" else "") + ha.toString() + (sue?.let { ":sue:${it.plantId}" }.orEmpty()))
         val timeline = lazy { synchronized(histories) {
             histories.getOrPut(key) { DailyTimelineTracker(File(context.filesDir, "history-$key.csv")) }
         } }
@@ -60,6 +62,47 @@ class EnergyPoller(
                     History.recover(requireNotNull(ha), token.value, site, timeline.value) { active === worker }.toString()
                 }.getOrDefault("error"))
             }
+        }
+        var lastSueFetchMs = 0L
+        var lastSueSnapshot: EnergySnapshot? = null
+        if (sue != null) {
+            val sueSession = sue
+            if (history.get().isEmpty()) history.set("sync")
+            sueHistoryJob = Executors.newSingleThreadScheduledExecutor().also { job ->
+                job.scheduleWithFixedDelay({
+                    if (active !== worker) return@scheduleWithFixedDelay
+                    try {
+                        val days = SueApi.syncHistory(context, sueSession, timeline.value)
+                        history.set("sue:$days")
+                    } catch (_: SueAuthRevokedException) {
+                        SueLink.clear(context)
+                        history.set("sue_revoked")
+                    } catch (e: Exception) {
+                        Log.w("SolarDream", "SUE history failed: " + e.javaClass.simpleName)
+                        if (history.get() == "sync") history.set("error")
+                    }
+                }, 0, 15, TimeUnit.MINUTES)
+            }
+        }
+        fun sueFallback(): EnergySnapshot? {
+            val sueSession = sue ?: return null
+            val nowMs = System.currentTimeMillis()
+            if (lastSueSnapshot == null || nowMs - lastSueFetchMs >= 60_000L) {
+                lastSueFetchMs = nowMs
+                try {
+                    val summary = SueApi.withAuth(context, sueSession) {
+                        SueApi.fetchSummary(sueSession.baseUrl, it, sueSession.plantId)
+                    }
+                    lastSueSnapshot = SueApi.toEnergySnapshot(summary, nowMs / 1000)
+                } catch (_: SueAuthRevokedException) {
+                    SueLink.clear(context)
+                    history.set("sue_revoked")
+                    lastSueSnapshot = null
+                } catch (e: Exception) {
+                    Log.w("SolarDream", "SUE summary failed: " + e.javaClass.simpleName)
+                }
+            }
+            return lastSueSnapshot
         }
         fun direct(): EnergySnapshot {
             require(hosts.isNotEmpty())
@@ -106,10 +149,17 @@ class EnergyPoller(
                     if (!ha?.solar.isNullOrEmpty()) sources = listOf(SourceStatus("Home Assistant", value.productionW))
                     value
                 } catch (e: Exception) {
-                    stale = stale || e is StaleReading
-                    if (!ha?.solar.isNullOrEmpty()) sources = listOf(SourceStatus("Home Assistant",null,stale))
-                    if (active === worker) Log.w("SolarDream", "Read failed: " + e.javaClass.simpleName)
-                    null
+                    val fallback = sueFallback()
+                    if (fallback != null && sue != null) {
+                        stale = false
+                        sources = listOf(SourceStatus("SUE · ${sue.plantName}", fallback.productionW))
+                        fallback
+                    } else {
+                        stale = stale || e is StaleReading
+                        if (!ha?.solar.isNullOrEmpty()) sources = listOf(SourceStatus("Home Assistant",null,stale))
+                        if (active === worker) Log.w("SolarDream", "Read failed: " + e.javaClass.simpleName)
+                        null
+                    }
                 }
                 if (active !== worker) return@scheduleWithFixedDelay
                 val now = System.currentTimeMillis()
@@ -152,6 +202,8 @@ class EnergyPoller(
         worker.shutdownNow()
         weatherJob?.shutdownNow()
         weatherJob = null
+        sueHistoryJob?.shutdownNow()
+        sueHistoryJob = null
         flush?.invoke()
         flush = null
     }

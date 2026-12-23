@@ -102,10 +102,12 @@ internal class OutlookRenderer(private val es: Boolean) {
         words(message,842f,709f,23f)
         words(t("Ahorro: autoconsumo directo observado, sin batería.","Savings: observed direct use, without storage."),842f,751f,19f,sub)
         words(t("Acumulados parciales. Previsión orientativa.","Partial totals. Forecast is indicative."),842f,788f,19f,sub)
-        val sync = when (state.recovery) {
-            "" -> if (site.tariff == 0.0) t("Configura tu tarifa en Instalación.","Set your tariff under Site.") else ""
-            "sync" -> t("Recuperando historial…","Recovering history…")
-            "error" -> t("Historial remoto no disponible","Remote history unavailable")
+        val sync = when {
+            state.recovery.isEmpty() -> if (site.tariff == 0.0) t("Configura tu tarifa en Instalación.","Set your tariff under Site.") else ""
+            state.recovery == "sync" -> t("Recuperando historial…","Recovering history…")
+            state.recovery == "sue_revoked" -> t("SUE desvinculado · vuelve a enlazar","SUE unlinked · pair again")
+            state.recovery.startsWith("sue:") -> "SUE · "+state.recovery.removePrefix("sue:")+t(" días sincronizados"," days synced")
+            state.recovery == "error" -> t("Historial remoto no disponible","Remote history unavailable")
             else -> "Recorder · "+state.recovery+t(" muestras recuperadas"," samples recovered")
         }
         words(sync,842f,825f,18f,mint)
