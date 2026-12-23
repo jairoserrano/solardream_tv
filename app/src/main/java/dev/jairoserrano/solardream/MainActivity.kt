@@ -382,8 +382,8 @@ class MainActivity : Activity() {
             panel(t("Enlace con SUE","SUE Link")) { d ->
                 note(t("Planta vinculada (solo lectura): ","Linked plant (read-only): ") + existing.plantName)
                 note(t("Servidor: ","Server: ") + existing.baseUrl)
-                note(t("Los históricos se sincronizan cada 15 minutos y sirven de respaldo si falla la lectura local.",
-                    "History syncs every 15 minutes and provides a fallback if local reading fails."))
+                note(t("Los históricos se sincronizan cada 5 minutos y sirven de respaldo si falla la lectura local.",
+                    "History syncs every 5 minutes and provides a fallback if local reading fails."))
                 action(t("Sincronizar ahora","Sync now")) { d.dismiss(); restart() }
                 action(t("Desvincular y borrar token","Unlink and remove token")) {
                     val tokens = SueLink.tokens(c, existing)
@@ -461,21 +461,18 @@ class MainActivity : Activity() {
                     override fun run() {
                         if (!d.isShowing || suePoller !== scheduler) return
                         val rem = ((expiresAtMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-                        countdownView.text = t("Expira en ","Expires in ") + String.format("%d:%02d", rem / 60, rem % 60)
-                        if (rem > 0) mainHandler.postDelayed(this, 1000L)
+                        countdownView.text = if (rem > 0L) {
+                            t("Expira en ","Expires in ") + String.format("%d:%02d", rem / 60, rem % 60)
+                        } else {
+                            t("Verificando autorización…","Checking approval…")
+                        }
+                        if (rem > 0L) mainHandler.postDelayed(this, 1000L)
                     }
                 }
                 mainHandler.post(tickRunnable)
 
                 scheduler.scheduleWithFixedDelay({
                     if (suePoller !== scheduler) return@scheduleWithFixedDelay
-                    if (System.currentTimeMillis() >= expiresAtMs) {
-                        scheduler.shutdownNow()
-                        runOnUiThread {
-                            if (d.isShowing) statusView.text = t("Código expirado. Genera uno nuevo.","Code expired. Generate a new one.")
-                        }
-                        return@scheduleWithFixedDelay
-                    }
                     val poll = runCatching { SueApi.pollPairing(SueLink.DEFAULT_BASE_URL, start.deviceCode) }.getOrNull()
                     when (poll?.status) {
                         "approved" -> {

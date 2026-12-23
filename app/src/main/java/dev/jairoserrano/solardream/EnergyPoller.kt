@@ -64,6 +64,7 @@ class EnergyPoller(
             }
         }
         var lastSueFetchMs = 0L
+        var lastMonthlySyncMs = 0L
         var lastSueSnapshot: EnergySnapshot? = null
         if (sue != null) {
             val sueSession = sue
@@ -72,8 +73,13 @@ class EnergyPoller(
                 job.scheduleWithFixedDelay({
                     if (active !== worker) return@scheduleWithFixedDelay
                     try {
-                        val days = SueApi.syncHistory(context, sueSession, timeline.value)
+                        val nowMs = System.currentTimeMillis()
+                        val doMonthly = lastMonthlySyncMs == 0L || nowMs - lastMonthlySyncMs >= 3L * 3_600_000L
+                        val days = SueApi.syncHistory(context, sueSession, timeline.value, includeMonthly = doMonthly)
+                        if (doMonthly) lastMonthlySyncMs = nowMs
                         history.set("sue:$days")
+                    } catch (_: SuePlantUnavailableException) {
+                        history.set("sue_paused")
                     } catch (_: SueAuthRevokedException) {
                         SueLink.clear(context)
                         history.set("sue_revoked")
@@ -81,19 +87,23 @@ class EnergyPoller(
                         Log.w("SolarDream", "SUE history failed: " + e.javaClass.simpleName)
                         if (history.get() == "sync") history.set("error")
                     }
-                }, 0, 15, TimeUnit.MINUTES)
+                }, 0, 5, TimeUnit.MINUTES)
             }
         }
         fun sueFallback(): EnergySnapshot? {
             val sueSession = sue ?: return null
             val nowMs = System.currentTimeMillis()
-            if (lastSueSnapshot == null || nowMs - lastSueFetchMs >= 60_000L) {
+            if (lastSueSnapshot == null || nowMs - lastSueFetchMs >= 300_000L) {
                 lastSueFetchMs = nowMs
                 try {
                     val summary = SueApi.withAuth(context, sueSession) {
                         SueApi.fetchSummary(sueSession.baseUrl, it, sueSession.plantId)
                     }
                     lastSueSnapshot = SueApi.toEnergySnapshot(summary, nowMs / 1000)
+                    if (history.get() == "sue_paused") history.set("sync")
+                } catch (_: SuePlantUnavailableException) {
+                    history.set("sue_paused")
+                    lastSueSnapshot = null
                 } catch (_: SueAuthRevokedException) {
                     SueLink.clear(context)
                     history.set("sue_revoked")

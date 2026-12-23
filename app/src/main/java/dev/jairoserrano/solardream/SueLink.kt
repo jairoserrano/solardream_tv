@@ -23,6 +23,8 @@ import kotlin.math.roundToLong
 
 class SueAuthRevokedException(message: String = "SUE session revoked") : Exception(message)
 
+class SuePlantUnavailableException(message: String = "Plant unavailable") : Exception(message)
+
 data class SueSession(
     val baseUrl: String,
     val plantId: Int,
@@ -188,6 +190,7 @@ object SueLink {
  * Rechaza HTTP, redirecciones, caché y respuestas desmedidas.
  */
 object SueApi {
+    const val TV_REFRESH_PATH = "/api/auth/mobile/tv/refresh"
     private const val MAX_BYTES = 2_000_000
     private val REFRESH_LOCK = Any()
 
@@ -372,21 +375,22 @@ object SueApi {
         return parsePairPoll(JSONObject(text))
     }
 
+    fun parseRefresh(json: JSONObject, nowEpochSec: Long = Instant.now().epochSecond): SueTokens = SueTokens(
+        accessToken = json.getString("access_token"),
+        refreshToken = json.getString("refresh_token"),
+        expiresAtSec = nowEpochSec + json.optLong("expires_in", 1800L),
+    )
+
     fun refresh(baseUrl: String, refreshToken: String): SueTokens {
         validateBaseUrl(baseUrl)
         val (code, text) = request(
             "POST",
-            "$baseUrl/api/auth/mobile/refresh",
+            "$baseUrl$TV_REFRESH_PATH",
             body = JSONObject().put("refresh_token", refreshToken),
         )
         if (code == 401 || code == 403) throw SueAuthRevokedException()
         check(code == 200) { "HTTP $code" }
-        val json = JSONObject(text)
-        return SueTokens(
-            accessToken = json.getString("access_token"),
-            refreshToken = json.getString("refresh_token"),
-            expiresAtSec = Instant.now().epochSecond + json.optLong("expires_in", 1800L),
-        )
+        return parseRefresh(JSONObject(text))
     }
 
     fun revokeSelf(baseUrl: String, accessToken: String) {
@@ -453,13 +457,19 @@ object SueApi {
             code = retry.first
             result = retry.second
         }
-        if (code == 401 || code == 403 || code == 404) throw SueAuthRevokedException("HTTP $code")
+        if (code == 404) throw SuePlantUnavailableException("HTTP 404")
+        if (code == 401) throw SueAuthRevokedException("HTTP 401")
         check(code == 200 && result != null) { "HTTP $code" }
         return result
     }
 
-    /** Sincroniza el día actual y los últimos 31 días desde SUE hacia el tracker local. */
-    fun syncHistory(context: Context, session: SueSession, tracker: DailyTimelineTracker): Int {
+    /** Sincroniza el día actual y opcionalmente los últimos 31 días desde SUE hacia el tracker local. */
+    fun syncHistory(
+        context: Context,
+        session: SueSession,
+        tracker: DailyTimelineTracker,
+        includeMonthly: Boolean = true,
+    ): Int {
         val nowMs = System.currentTimeMillis()
         val today = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate()
         val thisMonth = YearMonth.from(today)
@@ -480,9 +490,12 @@ object SueApi {
             nowMs,
         )
 
+        if (!includeMonthly) {
+            return tracker.getTimelineSeries(nowMs).past.size
+        }
+
         val prevDays = withAuth(context, session) { fetchDays(session.baseUrl, it, session.plantId, prevMonth) }
         val currDays = withAuth(context, session) { fetchDays(session.baseUrl, it, session.plantId, thisMonth) }
-        val merged = tracker.mergeRemoteHistory(toDayTotals(prevDays + currDays), nowMs)
-        return merged
+        return tracker.mergeRemoteHistory(toDayTotals(prevDays + currDays), nowMs)
     }
 }

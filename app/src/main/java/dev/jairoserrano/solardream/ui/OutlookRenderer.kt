@@ -106,6 +106,7 @@ internal class OutlookRenderer(private val es: Boolean) {
             state.recovery.isEmpty() -> if (site.tariff == 0.0) t("Configura tu tarifa en Instalación.","Set your tariff under Site.") else ""
             state.recovery == "sync" -> t("Recuperando historial…","Recovering history…")
             state.recovery == "sue_revoked" -> t("SUE desvinculado · vuelve a enlazar","SUE unlinked · pair again")
+            state.recovery == "sue_paused" -> t("SUE · Planta no disponible","SUE · Plant unavailable")
             state.recovery.startsWith("sue:") -> "SUE · "+state.recovery.removePrefix("sue:")+t(" días sincronizados"," days synced")
             state.recovery == "error" -> t("Historial remoto no disponible","Remote history unavailable")
             else -> "Recorder · "+state.recovery+t(" muestras recuperadas"," samples recovered")

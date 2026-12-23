@@ -71,6 +71,17 @@ class SueLinkTest {
         assertEquals(12, approved.plantId)
         assertEquals(2800L, approved.tokens?.expiresAtSec)
 
+        assertEquals("/api/auth/mobile/tv/refresh", SueApi.TV_REFRESH_PATH)
+        val refreshed = SueApi.parseRefresh(
+            JSONObject(
+                """{"access_token":"new-jwt","refresh_token":"new-ref","expires_in":1800,"refresh_idle_days":30,"session_id":77,"plant_id":12,"plant_name":"Planta Casa"}"""
+            ),
+            nowEpochSec = 2000L,
+        )
+        assertEquals("new-jwt", refreshed.accessToken)
+        assertEquals("new-ref", refreshed.refreshToken)
+        assertEquals(3800L, refreshed.expiresAtSec)
+
         val summary = SueApi.parseSummary(
             JSONObject(
                 """{"plant_id":12,"date":"2026-12-23","generation_kwh":18.5,"consumption_kwh":12.0,"grid_import_kwh":2.0,"grid_export_kwh":8.5,"current_power_pv_kw":3.2,"current_power_load_kw":1.5,"battery_soc_pct":null,"battery_power_kw":null,"last_update":"2026-12-23T15:00:00Z"}"""
