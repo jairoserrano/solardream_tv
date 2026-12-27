@@ -30,10 +30,33 @@ data class FlowState(
     val recovery: String = "",
     val partial: Boolean = false,
     val stale: Boolean = false,
+    val plantName: String = "",
+    val welcomeName: String = "",
+    val selfConsumptionPct: Float? = null,
 ) {
+    val effectiveSelfConsumptionPct: Float?
+        get() = (selfConsumptionPct ?: timeline?.selfUse)?.coerceIn(0f, 100f)
+
     companion object {
         const val ACTIVE_W = 5
         private val ES: Locale = Locale.forLanguageTag("es")
+
+        fun welcomeLine(hourOfDay: Int, isEs: Boolean, userName: String, plantName: String): String {
+            val user = userName.trim()
+            val plant = plantName.trim()
+            if (user.isEmpty() && plant.isEmpty()) return ""
+            val greeting = when (hourOfDay) {
+                in 5..11 -> if (isEs) "Buenos días" else "Good morning"
+                in 12..18 -> if (isEs) "Buenas tardes" else "Good afternoon"
+                else -> if (isEs) "Buenas noches" else "Good evening"
+            }
+            return when {
+                user.isNotEmpty() ->
+                    if (isEs) "$greeting, $user · Bienvenido" else "$greeting, $user · Welcome"
+                else ->
+                    if (isEs) "$greeting · Bienvenido a $plant" else "$greeting · Welcome to $plant"
+            }
+        }
 
         val CONNECTING: FlowState = from(ConnectionTracker.State(false, null, null)) { "" }
 

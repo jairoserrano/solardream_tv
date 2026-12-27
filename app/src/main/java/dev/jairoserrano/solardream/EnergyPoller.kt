@@ -63,6 +63,9 @@ class EnergyPoller(
                 }.getOrDefault("error"))
             }
         }
+        val plantName = DtuSettings.resolvedPlantName(context)
+        val welcomeName = DtuSettings.welcomeName(context)
+        val sueSelfUsePct = java.util.concurrent.atomic.AtomicReference<Float?>(null)
         var lastSueFetchMs = 0L
         var lastMonthlySyncMs = 0L
         var lastSueSnapshot: EnergySnapshot? = null
@@ -77,6 +80,14 @@ class EnergyPoller(
                         val doMonthly = lastMonthlySyncMs == 0L || nowMs - lastMonthlySyncMs >= 3L * 3_600_000L
                         val days = SueApi.syncHistory(context, sueSession, timeline.value, includeMonthly = doMonthly)
                         if (doMonthly) lastMonthlySyncMs = nowMs
+                        runCatching {
+                            val summary = SueApi.withAuth(context, sueSession) {
+                                SueApi.fetchSummary(sueSession.baseUrl, it, sueSession.plantId)
+                            }
+                            sueSelfUsePct.set(SueApi.selfConsumptionPct(summary.generationKwh, summary.gridExportKwh))
+                            lastSueSnapshot = SueApi.toEnergySnapshot(summary, nowMs / 1000)
+                            lastSueFetchMs = nowMs
+                        }
                         history.set("sue:$days")
                     } catch (_: SuePlantUnavailableException) {
                         history.set("sue_paused")
@@ -99,6 +110,7 @@ class EnergyPoller(
                     val summary = SueApi.withAuth(context, sueSession) {
                         SueApi.fetchSummary(sueSession.baseUrl, it, sueSession.plantId)
                     }
+                    sueSelfUsePct.set(SueApi.selfConsumptionPct(summary.generationKwh, summary.gridExportKwh))
                     lastSueSnapshot = SueApi.toEnergySnapshot(summary, nowMs / 1000)
                     if (history.get() == "sue_paused") history.set("sync")
                 } catch (_: SuePlantUnavailableException) {
@@ -183,7 +195,15 @@ class EnergyPoller(
                 }
                 val flow = FlowState.from(tracker.state().let { if (reading == null) it.copy(connected = false) else it }, Locale.getDefault(), timeline.value.getTimelineSeries(now)) {
                     formatter.format(Date(it))
-                }.copy(sources = sources, partial = partial, stale = stale, recovery = history.get())
+                }.copy(
+                    sources = sources,
+                    partial = partial,
+                    stale = stale,
+                    recovery = history.get(),
+                    plantName = plantName,
+                    welcomeName = welcomeName,
+                    selfConsumptionPct = sueSelfUsePct.get(),
+                )
                 main.post { if (active === worker) view.render(flow) }
             } catch (e: Exception) { Log.w("SolarDream", "Refresh failed: " + e.javaClass.simpleName) }
         }, 0, 4, TimeUnit.SECONDS)

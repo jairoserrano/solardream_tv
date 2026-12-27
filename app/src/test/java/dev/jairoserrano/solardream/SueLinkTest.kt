@@ -2,6 +2,7 @@ package dev.jairoserrano.solardream
 
 import dev.jairoserrano.solardream.model.DailyTimelineTracker
 import dev.jairoserrano.solardream.model.DayTotal
+import dev.jairoserrano.solardream.ui.FlowState
 import dev.jairoserrano.solardream.ui.QrCode
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -128,5 +129,28 @@ class SueLinkTest {
         )
         assertEquals(1, merged)
         assertEquals(listOf(yesterday), tracker.getTimelineSeries(nowMs).past.map { it.date })
+    }
+
+    @Test fun selfConsumptionAndWelcomeGreetingWorkCorrectly() {
+        assertEquals(75f, SueApi.selfConsumptionPct(10.0, 2.5)!!, 0.01f)
+        assertEquals(100f, SueApi.selfConsumptionPct(10.0, 0.0)!!, 0.01f)
+        assertEquals(0f, SueApi.selfConsumptionPct(5.0, 6.0)!!, 0.01f)
+        assertNull(SueApi.selfConsumptionPct(0.0, 0.0))
+
+        val today = LocalDate.now()
+        val nowMs = today.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val tracker = DailyTimelineTracker()
+        tracker.recoverHourly(
+            listOf(DailyTimelineTracker.HourlyPoint(8, 2.0, 1.5, 0.5, 1.0)),
+            today.toString(),
+            nowMs,
+        )
+        assertEquals(50f, tracker.getTimelineSeries(nowMs).selfUse!!, 0.01f)
+
+        assertEquals("Buenos días, Ana · Bienvenido", FlowState.welcomeLine(8, true, "Ana", "Planta Casa"))
+        assertEquals("Buenas tardes · Bienvenido a Planta Casa", FlowState.welcomeLine(15, true, "", "Planta Casa"))
+        assertEquals("Good evening, Sam · Welcome", FlowState.welcomeLine(21, false, "Sam", ""))
+        assertEquals("Good morning · Welcome to Home Solar", FlowState.welcomeLine(7, false, "", "Home Solar"))
+        assertEquals("", FlowState.welcomeLine(9, true, "", ""))
     }
 }

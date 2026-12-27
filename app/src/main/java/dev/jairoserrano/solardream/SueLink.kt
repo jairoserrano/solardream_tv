@@ -327,6 +327,12 @@ object SueApi {
         )
     }
 
+    fun selfConsumptionPct(generationKwh: Double, gridExportKwh: Double): Float? {
+        if (generationKwh <= 0.001) return null
+        val used = (generationKwh - gridExportKwh).coerceIn(0.0, generationKwh)
+        return (used / generationKwh * 100.0).toFloat()
+    }
+
     fun toEnergySnapshot(summary: SueSummary, nowSec: Long = Instant.now().epochSecond): EnergySnapshot {
         val pvW = ((summary.currentPowerPvKw ?: 0.0) * 1000.0).roundToInt().coerceAtLeast(0)
         val loadW = summary.currentPowerLoadKw?.let { (it * 1000.0).roundToInt().coerceAtLeast(0) }

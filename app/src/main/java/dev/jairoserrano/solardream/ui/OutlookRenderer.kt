@@ -98,7 +98,14 @@ internal class OutlookRenderer(private val es: Boolean) {
             state.gridMode == GridMode.IMPORT && weather?.best(now.epochSecond) != null -> t("Reserva consumos flexibles para la mejor hora solar.","Shift flexible loads to the best solar hour.")
             else -> t("Consulta la previsión antes de programar cargas.","Check the forecast before scheduling loads.")
         }
-        words(t("EN TU INSTALACIÓN","AT YOUR SITE"),842f,663f,19f,sky)
+        words(
+            t("EN TU INSTALACIÓN","AT YOUR SITE") + (state.plantName.takeIf { it.isNotBlank() }?.let { "   ·   $it" } ?: ""),
+            842f,
+            663f,
+            19f,
+            sky,
+            640f,
+        )
         words(message,842f,709f,23f)
         words(t("Ahorro: autoconsumo directo observado, sin batería.","Savings: observed direct use, without storage."),842f,751f,19f,sub)
         words(t("Acumulados parciales. Previsión orientativa.","Partial totals. Forecast is indicative."),842f,788f,19f,sub)

@@ -137,10 +137,14 @@ class DailyTimelineTracker(private val storageFile: File? = null) {
         val peak = buckets.maxOf { maxOf(it.solarW, it.houseW, it.gridImportW, it.gridExportW) }
         fun percent(index: Int) = t[index].takeIf { it > 0 }?.let { 100f * t[USED] / it }
         val info = day.summary()
+        val selfUse = percent(PAIRED_SOLAR)?.coerceIn(0f, 100f)
+            ?: if (t[SOLAR] > 0L && t[GRID_MS] > 0L) {
+                (t[SOLAR] - t[EXPORT]).coerceIn(0L, t[SOLAR]) * 100f / t[SOLAR]
+            } else null
         return TimelineSeries(buckets, minute / 15, minute, maxOf(MIN_MAX_POWER_W, (peak + 499) / 500 * 500),
             info.solar, t[HOUSE] / KWH, t[IMPORT] / KWH, buckets.any { it.hasData }, t[EXPORT] / KWH,
             t[PEAK].toInt(), t[SOLAR_MS], t[HOUSE_MS], t[GRID_MS], info.measured,
-            percent(PAIRED_SOLAR), percent(PAIRED_HOUSE), history.toList(), info.usedKwh)
+            selfUse, percent(PAIRED_HOUSE), history.toList(), info.usedKwh)
     }
 
     // Solo cubetas cerradas y vacías. Nunca reemplazar una medición local.
@@ -209,6 +213,13 @@ class DailyTimelineTracker(private val storageFile: File? = null) {
                     t[IMPORT] += (importW ?: 0L) * QUARTER_MS
                     t[EXPORT] += (exportW ?: 0L) * QUARTER_MS
                     t[GRID_MS] += QUARTER_MS
+                }
+                if (pvW > 0L && (houseW != null || hasGrid)) {
+                    val usedW = if (hasGrid) (pvW - (exportW ?: 0L)).coerceIn(0L, pvW) else minOf(pvW, houseW!!)
+                    t[USED] += usedW * QUARTER_MS
+                    t[PAIRED_SOLAR] += pvW * QUARTER_MS
+                    if (houseW != null) t[PAIRED_HOUSE] += houseW * QUARTER_MS
+                    t[PAIRED_MS] += QUARTER_MS
                 }
                 filled++
             }

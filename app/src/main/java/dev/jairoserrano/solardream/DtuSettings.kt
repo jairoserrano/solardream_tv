@@ -75,4 +75,10 @@ object DtuSettings {
             .putString("serials",serials.joinToString(",")).putInt("rotation",rotation)
             .putBoolean("dim",dim).putInt("batterySign",batterySign).apply()
     }
+    fun plantName(c: Context): String = prefs(c).getString("plant_name", null)?.trim().orEmpty()
+    fun plantName(c: Context, value: String) = prefs(c).edit().putString("plant_name", value.trim().take(60)).apply()
+    fun welcomeName(c: Context): String = prefs(c).getString("welcome_name", null)?.trim().orEmpty()
+    fun welcomeName(c: Context, value: String) = prefs(c).edit().putString("welcome_name", value.trim().take(40)).apply()
+    fun resolvedPlantName(c: Context): String =
+        SueLink.session(c)?.plantName?.trim()?.takeIf { it.isNotEmpty() } ?: plantName(c)
 }

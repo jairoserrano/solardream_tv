@@ -297,6 +297,8 @@ class MainActivity : Activity() {
         val site = DtuSettings.site(c)
         note(t("Usa 0 para desactivar previsión, autonomía o ahorro. Sin separador de miles.",
             "Use 0 to disable estimates, runtime or savings. No thousands separators."))
+        val welcomeName = field(t("Nombre de bienvenida (opcional)","Welcome name (optional)"), DtuSettings.welcomeName(c))
+        val plantName = field(t("Nombre de la planta (opcional)","Plant name (optional)"), DtuSettings.plantName(c))
         val kwp = field("Solar · kWp",site.kwp.toString())
         val cap = field(t("Batería útil · kWh","Usable battery · kWh"),site.capacity.toString())
         val rate = field(t("Precio de compra por kWh","Purchase price per kWh"),site.tariff.toString())
@@ -320,7 +322,11 @@ class MainActivity : Activity() {
                     rotation.text.toString().trim().toInt(),dim.isChecked,if (reverse.isChecked) -1 else 1)
             }.getOrNull()
             if (updated == null) notice(t("Revisa valores, moneda y series.","Check values, currency and serials."))
-            else { DtuSettings.site(c,updated); d.dismiss(); restart() }
+            else {
+                DtuSettings.welcomeName(c, welcomeName.text.toString())
+                DtuSettings.plantName(c, plantName.text.toString())
+                DtuSettings.site(c,updated); d.dismiss(); restart()
+            }
         }
     }
 
@@ -384,6 +390,12 @@ class MainActivity : Activity() {
                 note(t("Servidor: ","Server: ") + existing.baseUrl)
                 note(t("Los históricos se sincronizan cada 5 minutos y sirven de respaldo si falla la lectura local.",
                     "History syncs every 5 minutes and provides a fallback if local reading fails."))
+                val welcome = field(t("Nombre de bienvenida (opcional)","Welcome name (optional)"), DtuSettings.welcomeName(c))
+                action(t("Guardar bienvenida","Save welcome name")) {
+                    DtuSettings.welcomeName(c, welcome.text.toString())
+                    d.dismiss()
+                    restart()
+                }
                 action(t("Sincronizar ahora","Sync now")) { d.dismiss(); restart() }
                 action(t("Desvincular y borrar token","Unlink and remove token")) {
                     val tokens = SueLink.tokens(c, existing)
@@ -493,7 +505,7 @@ class MainActivity : Activity() {
                                     if (!d.isShowing || isFinishing || isDestroyed) return@runOnUiThread
                                     d.dismiss()
                                     if (saved) {
-                                        notice(t("Vinculado a ","Linked to ") + session.plantName)
+                                        notice(t("¡Bienvenido! Vinculado a ","Welcome! Linked to ") + session.plantName)
                                         restart()
                                     } else {
                                         notice(t("No se pudo guardar el token seguro","Could not save secure token"))

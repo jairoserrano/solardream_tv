@@ -151,7 +151,12 @@ class FlowView(context: Context) : View(context) {
             s.gridMode == GridMode.IDLE -> t("Sin intercambio con la red", "No grid exchange")
             else -> t("Tu producción solar", "Your solar generation")
         }
-        label(canvas,"SOLAR DREAM    /    " + listOf("LIVE","AMBIENT","ANALYTICS",t("PREVISIÓN","OUTLOOK"))[mode],94f,62f,17f,BLUE,medium,align=Paint.Align.LEFT)
+        val modeTag = "SOLAR DREAM    /    " + listOf("LIVE","AMBIENT","ANALYTICS",t("PREVISIÓN","OUTLOOK"))[mode]
+        if (s.plantName.isNotBlank()) {
+            labelFit(canvas, "$modeTag    ·    ${s.plantName}", 94f, 62f, 17f, 690f, BLUE, medium, align = Paint.Align.LEFT)
+        } else {
+            label(canvas, modeTag, 94f, 62f, 17f, BLUE, medium, align = Paint.Align.LEFT)
+        }
         label(canvas,title,94f,113f,34f,TEXT,medium,align=Paint.Align.LEFT)
         val w = weather
         if (w != null) {
@@ -170,6 +175,21 @@ class FlowView(context: Context) : View(context) {
         label(canvas,s.corner.ifEmpty { "—" },1504f,78f,36f,TEXT,light,align=Paint.Align.RIGHT)
         label(canvas,context.getString(R.string.label_last_reading),1504f,106f,14f,MUTED,align=Paint.Align.RIGHT)
         val sample = s.sample
+        val hour = if (s.demo) DemoScenes.cloudyTime.hour else Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val welcome = FlowState.welcomeLine(hour, es, s.welcomeName, s.plantName)
+        if (welcome.isNotEmpty()) {
+            labelFit(
+                canvas,
+                welcome,
+                94f,
+                149f,
+                18f,
+                if (sample?.batteryConfigured == true) 490f else 690f,
+                SOLAR,
+                medium,
+                align = Paint.Align.LEFT,
+            )
+        }
         if (sample?.batteryConfigured == true) {
             val power = sample.batteryW
             val dir = when {
@@ -180,6 +200,19 @@ class FlowView(context: Context) : View(context) {
             }
             label(canvas,t("Batería","Battery")+"  "+(sample.batteryPercent?.let { "$it%" } ?: "—")+"   ·   "+dir+
                 (power?.let { "  %.2f kW".format(kotlin.math.abs(it)/1000f) } ?: ""),800f,149f,19f,MINT,medium)
+        }
+        s.effectiveSelfConsumptionPct?.let { pct ->
+            labelFit(
+                canvas,
+                t("Autoconsumo hoy  ","Self-consumption  ") + "%.0f%%".format(pct),
+                1504f,
+                149f,
+                19f,
+                440f,
+                MINT,
+                medium,
+                align = Paint.Align.RIGHT,
+            )
         }
     }
 
@@ -224,11 +257,14 @@ class FlowView(context: Context) : View(context) {
             label(c,context.getString(gridLabel),1280f,y,18f,grid,medium)
         }
         if (mode == 3) outlook.draw(c, state, weather, if (state.demo) site.copy(kwp=4.0) else site)
-        else if (mode != 1) chart.draw(c,state.timeline,mode==2)
+        else if (mode != 1) chart.draw(c, state.timeline, mode == 2, state.effectiveSelfConsumptionPct)
         else if (!state.dimmed) {
             val solar = state.timeline?.let { if (it.solarCounter || it.solarMs > 0)
                 (if (it.solarCounter) "" else "≈") + "%.2f kWh".format(it.todaySolarKwh) else "—" } ?: state.todayText
-            label(c,t("Energía solar de hoy   ","Solar today   ")+solar,800f,812f,26f,SOLAR)
+            val selfPart = state.effectiveSelfConsumptionPct?.let {
+                "   ·   " + t("Autoconsumo  ","Self-use  ") + "%.0f%%".format(it)
+            }.orEmpty()
+            label(c,t("Energía solar de hoy   ","Solar today   ")+solar+selfPart,800f,812f,26f,SOLAR)
         }
         if (context is android.app.Activity && !state.demo) label(c,
             t("‹   ›   Cambiar vista      ·      OK   Ajustes","‹   ›   Change view      ·      OK   Settings"),800f,887f,15f,MUTED)
@@ -524,6 +560,19 @@ class FlowView(context: Context) : View(context) {
         paint.textSize = size
         paint.typeface = font
         paint.textAlign = align
+        canvas.drawText(value, x, y, paint)
+    }
+
+    private fun labelFit(
+        canvas: Canvas, value: String, x: Float, y: Float, size: Float, maxWidth: Float, color: Int,
+        font: Typeface = regular, alpha: Int = 255, align: Paint.Align = Paint.Align.LEFT,
+    ) {
+        fill(color, alpha)
+        paint.textSize = size
+        paint.typeface = font
+        paint.textAlign = align
+        val w = paint.measureText(value)
+        if (w > maxWidth && w > 0f) paint.textSize = size * (maxWidth / w)
         canvas.drawText(value, x, y, paint)
     }
 

@@ -21,7 +21,7 @@ internal class TimelineRenderer(private val es: Boolean) {
         drawText(v,x,y,ink)
     }
 
-    fun draw(c: Canvas, data: TimelineSeries?, analytics: Boolean) = with(c) {
+    fun draw(c: Canvas, data: TimelineSeries?, analytics: Boolean, selfUseOverride: Float? = null) = with(c) {
         val top = if (analytics) 290f else 657f
         val bottom = if (analytics) 596f else 812f
         val left = 164f
@@ -92,7 +92,7 @@ internal class TimelineRenderer(private val es: Boolean) {
         if (analytics && data != null) {
             fun percent(n: Float?) = n?.let { "%.1f %%".format(it) } ?: "—"
             val stats = listOf(t("Pico solar","Solar peak") to (if (data.hasAnyData) fmt(data.peakW/1000f)+" kW" else "—"),
-                t("Autoconsumo","Self-consumption") to percent(data.selfUse),
+                t("Autoconsumo","Self-consumption") to percent(selfUseOverride ?: data.selfUse),
                 t("Autosuficiencia","Self-sufficiency") to percent(data.autonomy))
             stats.forEachIndexed { i, pair ->
                 val x = 100f+295f*i
